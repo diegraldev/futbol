@@ -1,0 +1,25 @@
+#EXTM3U url-tvg="http://iptvx.one/epg/epg.xml.gz" x-tvg-url="http://iptvx.one/epg/epg.xml.gz"
+#EXTINF:-1 tvg-id="dazn1" tvg-logo="" group-title="SPORTS ★",DAZN 1
+http://s2.00x00.es/10404/index.m3u8?token=0C0BB8C458E3
+#EXTINF:-1 tvg-id="dazn2" group-title="SPORTS ★",DAZN 2
+http://s2.00x00.es/10405/index.m3u8?token=0C0BB8C458E3
+#EXTINF:-1 tvg-id="espn1us" group-title="SPORTS ★",ESPN 1 USA
+http://s2.00x00.es/10408/index.m3u8?token=0C0BB8C458E3
+#EXTINF:-1 tvg-id="espn2us" group-title="SPORTS ★",ESPN 2 USA
+http://s2.00x00.es/10409/index.m3u8?token=0C0BB8C458E3
+#EXTINF:-1 tvg-id="bein1" group-title="SPORTS ★",beIN Sports 1 HD
+http://s2.00x00.es/10422/index.m3u8?token=0C0BB8C458E3
+#EXTINF:-1 tvg-id="bein2" group-title="SPORTS ★",beIN Sports 2 HD
+http://s2.00x00.es/10423/index.m3u8?token=0C0BB8C458E3
+#EXTINF:-1 tvg-id="skybl" group-title="SPORTS ★",Sky Sport Bundesliga 1
+http://s2.00x00.es/10416/index.m3u8?token=0C0BB8C458E3
+#EXTINF:-1 tvg-id="skyf1" group-title="SPORTS ★",Sky Sports F1
+http://s2.00x00.es/10415/index.m3u8?token=0C0BB8C458E3
+#EXTINF:-1 tvg-id="fox1" group-title="SPORTS ★",FOX Sport 1 USA
+http://s2.00x00.es/10406/index.m3u8?token=0C0BB8C458E3
+#EXTINF:-1 tvg-id="espnprem" group-title="SPORTS ★",ESPN Premium HD España
+http://181.224.255.210:8001/play/a0pt/index.m3u8
+#EXTINF:-1 tvg-id="match1" group-title="SPORTS ★",Match! Football 1 HD
+http://31.148.5.241:80/Match_Football_1_HD/index.m3u8
+#EXTINF:-1 tvg-id="euro1" group-title="SPORTS ★",Eurosport 1 HD
+http://31.148.5.241:80/Eurosport_1_HD/index.m3u8

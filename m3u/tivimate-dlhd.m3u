@@ -1,0 +1,11 @@
+#EXTM3U
+# Los IDs se resuelven en el dispositivo por livetv-android / MIPtv Max HlsProxyService
+# en http://IP_DEL_STICK:48913. Sustituye 192.168.1.40 por la IP real del stick.
+#EXTINF:-1 group-title="DLHD",ESPN USA
+http://192.168.1.40:48913/live/manifest.m3u8?id=44&player=2
+#EXTINF:-1 group-title="DLHD",TNT Sports
+http://192.168.1.40:48913/live/manifest.m3u8?id=51&player=2
+#EXTINF:-1 group-title="DLHD",beIN Sports
+http://192.168.1.40:48913/live/manifest.m3u8?id=60&player=4
+#EXTINF:-1 group-title="DLHD",DAZN 1
+http://192.168.1.40:48913/live/manifest.m3u8?id=70&player=5

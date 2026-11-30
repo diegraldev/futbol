@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MIPtv Max</string>
+    <string name="recargar">Recargar</string>
+    <string name="exportar_m3u">Exportar M3U</string>
+    <string name="config_fuentes">Configurar fuentes</string>
+    <string name="config_fuentes_title">Fuentes de agenda</string>
+    <string name="config_fuentes_msg">Una URL por línea. Se usarán en orden con fallback automático.</string>
+    <string name="fuentes_guardadas">Fuentes guardadas</string>
+    <string name="logo_partido">Logo del partido</string>
+    <string name="sin_conexion_cache">Sin conexión: mostrando agenda guardada</string>
+    <string name="sin_partidos">No se encontraron partidos</string>
+    <string name="partidos_cargados">%1$d partidos cargados</string>
+    <string name="error_resolver">No se pudo resolver el stream</string>
+    <string name="sin_streams">No se encontraron streams para este partido</string>
+    <string name="proxy_notif_title">MIPtv Max proxy activo</string>
+    <string name="proxy_notif_text">TiviMate: http://IP-FIRE-TV:%1$d/playlist.m3u8</string>
+    <string name="exportando">Exportando playlist…</string>
+    <string name="export_ok">Playlist exportada a:\n%1$s</string>
+    <string name="export_ok_short">M3U exportado correctamente</string>
+    <string name="export_error">Error al exportar: %1$s</string>
+    <string name="export_error_short">Error al exportar el M3U</string>
+</resources>
