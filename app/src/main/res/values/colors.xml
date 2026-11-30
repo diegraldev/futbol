@@ -1,11 +1,46 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="primary">#212121</color>
-    <color name="primary_dark">#101010</color>
-    <color name="accent">#03A9F4</color>
-    <color name="background">#0C0C0C</color>
-    <color name="text_primary">#FFFFFF</color>
-    <color name="text_secondary">#B0B0B0</color>
-    <color name="card_focused">#2A2A2A</color>
-    <color name="card_normal">#1A1A1A</color>
+    <!-- ============ Dark Stadium palette (10-foot UI) ============ -->
+    <!-- Fondo del "estadio de noche": casi negro azulado, no gris plano. -->
+    <color name="background">#070B14</color>
+    <color name="surface">#111827</color>
+    <!-- Fondo del emblema / icono de la app -->
+    <color name="icon_background">#0A1224</color>
+    <color name="surface_elevated">#182235</color>
+
+    <!-- Tarjetas -->
+    <color name="card_normal">#121A2B</color>
+    <color name="card_focused">#1B2942</color>
+
+    <!-- Acentos -->
+    <color name="accent">#00E5FF</color>          <!-- cian eléctrico = foco del D-pad -->
+    <color name="accent_green">#10B981</color>    <!-- verde césped -->
+
+    <!-- EN VIVO -->
+    <color name="live_red">#FF3B5C</color>
+    <color name="live_red_bg">#33FF3B5C</color>
+
+    <!-- Texto -->
+    <color name="text_primary">#F8FAFC</color>
+    <color name="text_secondary">#94A3B8</color>
+    <color name="text_muted">#64748B</color>
+
+    <!-- Líneas y separadores -->
+    <color name="border_subtle">#24324A</color>
+
+    <!-- Compatibilidad con las pantallas existentes (player / export M3U) -->
+    <color name="primary">#111827</color>
+    <color name="primary_dark">#070B14</color>
+
+    <!-- Auxiliares usados por drawables -->
+    <color name="accent_cyan_soft">#2800E5FF</color>
+    <color name="accent_cyan_stroke_soft">#5500E5FF</color>
+    <color name="accent_cyan_bg_soft">#2200E5FF</color>
+    <color name="pill_normal">#151F33</color>
+    <color name="pill_focused">#253858</color>
+    <color name="pill_border">#26354E</color>
+    <color name="chip_normal">#141D2F</color>
+    <color name="hero_start">#152238</color>
+    <color name="hero_end">#0D1626</color>
+    <color name="hero_stroke">#2D4063</color>
 </resources>

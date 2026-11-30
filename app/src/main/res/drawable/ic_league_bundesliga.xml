@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Bundesliga: tres chevrones (velocidad / ala). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="18dp"
+    android:height="18dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M3.5,4.4L12,8.3l8.5,-3.9v3.4L12,11.8 3.5,7.8z" />
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M3.5,9.9l8.5,3.9 8.5,-3.9v3.4L12,17.3 3.5,13.3z" />
+    <path
+        android:fillColor="#00E5FF"
+        android:pathData="M3.5,15.4l8.5,3.9 8.5,-3.9v3.4L12,22.8 3.5,18.8z" />
+</vector>

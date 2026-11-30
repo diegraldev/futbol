@@ -1,80 +1,151 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Card de partido para el grid de 3 columnas.
+  Jerarquía visual: liga + estado/hora arriba, escudos y nombres grandes en el
+  centro (simétrico, legible a 3 m) y fuentes/canales abajo.
+-->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/cardRoot"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="vertical"
+    android:layout_margin="6dp"
     android:background="@drawable/card_selector"
-    android:padding="10dp"
-    android:layout_margin="4dp"
+    android:clickable="true"
     android:focusable="true"
-    android:clickable="true">
+    android:orientation="vertical"
+    android:padding="14dp">
 
+    <!-- Cabecera: liga + badge de estado/hora -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="64dp"
-        android:orientation="horizontal"
-        android:gravity="center">
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
 
         <ImageView
-            android:id="@+id/imageLocal"
-            android:layout_width="52dp"
-            android:layout_height="52dp"
-            android:contentDescription="@string/logo_partido" />
+            android:id="@+id/imageLiga"
+            android:layout_width="14dp"
+            android:layout_height="14dp"
+            android:layout_marginEnd="6dp"
+            android:contentDescription="@string/filtro_liga"
+            android:importantForAccessibility="no" />
+
+        <TextView
+            android:id="@+id/textLiga"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:includeFontPadding="false"
+            android:letterSpacing="0.06"
+            android:maxLines="1"
+            android:textAllCaps="true"
+            android:textColor="@color/text_muted"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/textHora"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/badge_upcoming"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:paddingStart="8dp"
+            android:paddingTop="3dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="3dp"
+            android:textColor="@color/accent"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Enfrentamiento: bloque local VS bloque visitante -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:baselineAligned="false"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
+
+            <ImageView
+                android:id="@+id/imageLocal"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:contentDescription="@string/logo_partido" />
+
+            <TextView
+                android:id="@+id/textLocal"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="7dp"
+                android:ellipsize="end"
+                android:gravity="center_horizontal"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
-            android:layout_marginEnd="8dp"
-            android:text="VS"
-            android:textColor="@color/text_secondary"
-            android:textSize="12sp"
+            android:layout_marginStart="4dp"
+            android:layout_marginEnd="4dp"
+            android:alpha="0.65"
+            android:includeFontPadding="false"
+            android:text="@string/hero_vs"
+            android:textColor="@color/text_muted"
+            android:textSize="10sp"
             android:textStyle="bold" />
 
-        <ImageView
-            android:id="@+id/imageVisitante"
-            android:layout_width="52dp"
-            android:layout_height="52dp"
-            android:contentDescription="@string/logo_partido" />
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center_horizontal"
+            android:orientation="vertical">
+
+            <ImageView
+                android:id="@+id/imageVisitante"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:contentDescription="@string/logo_partido" />
+
+            <TextView
+                android:id="@+id/textVisitante"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="7dp"
+                android:ellipsize="end"
+                android:gravity="center_horizontal"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
     </LinearLayout>
 
+    <!-- Pie: fuentes disponibles + canales -->
     <TextView
-        android:id="@+id/textLocal"
+        android:id="@+id/textSources"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:textColor="@color/text_primary"
-        android:textSize="15sp"
-        android:textStyle="bold"
+        android:layout_marginTop="10dp"
+        android:ellipsize="end"
+        android:includeFontPadding="false"
         android:maxLines="1"
-        android:ellipsize="end" />
-
-    <TextView
-        android:id="@+id/textVisitante"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:textColor="@color/text_primary"
-        android:textSize="15sp"
-        android:textStyle="bold"
-        android:maxLines="1"
-        android:ellipsize="end" />
-
-    <TextView
-        android:id="@+id/textHora"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:textColor="@color/accent"
-        android:textSize="13sp"
-        android:maxLines="1" />
-
-    <TextView
-        android:id="@+id/textLiga"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
         android:textColor="@color/text_secondary"
-        android:textSize="12sp"
-        android:maxLines="1"
-        android:ellipsize="end" />
+        android:textSize="11sp" />
 </LinearLayout>

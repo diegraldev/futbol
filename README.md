@@ -1,4 +1,4 @@
-# ⚽ MIPtv Max
+# ⚽ Mi Fútbol TV
 
 An Android app **specialized in football (soccer)** for the **Amazon Fire TV Stick 4K (1st gen)**.
 
@@ -12,8 +12,9 @@ them **inside the app itself** — no PC, no server, no third-party dependency.
 - **Daily agenda** scraped from public Spanish-language football sources.
 - **Times in `America/Guayaquil` (UTC-5)** plus an "starts in Xh Ym" countdown.
 - **LIVE badge** with the current minute, only for matches in progress.
-- **Real crests** (offline pack in `assets/crests/`) with an initials fallback.
-- **League ordering**: the top 5 competitions first, everything else grouped.
+- **Real crests** (offline pack in `assets/crests/`: Europe, South America and Liga MX) with an initials fallback.
+- **League ordering**: the top 5 competitions first, everything else grouped, with a small
+  competition emblem on every chip and match card.
 - **On-device playback** with ExoPlayer 1.8.1 and failover across sources.
 - **Local HLS proxy** and M3U export for external players (optional).
 

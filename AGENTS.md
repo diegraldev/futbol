@@ -1,4 +1,4 @@
-# AGENTS.md — MIPtv Max
+# AGENTS.md — Mi Fútbol TV
 
 Android app **specialized in football (soccer)** for the **Amazon Fire TV Stick 4K (1st gen)**.
 
@@ -100,8 +100,9 @@ adb shell am start -n tv.miptv.max/.ui.MainActivity
 
 - ✅ Agenda scraper (43+ matches for today), real crests, league ordering, ECU times, LIVE badge.
 - ✅ Playback flow solved (`resolveForMatch`).
-- ⏳ "Fútbol Libre"-style UI: chips for the top 5 leagues + Champions/Libertadores/World Cup,
-  featured LIVE hero card, Yesterday/Today/Tomorrow tabs, "Live only" filter, reminders.
+- ✅ "Mi Fútbol TV" branding: app icon, Fire TV banner (`drawable/tv_banner.png`), league emblems on
+  chips/cards, crests for South America + Liga MX. No hero card: the grid starts under the filters.
+- ⏳ "Fútbol Libre"-style UI: Yesterday/Today/Tomorrow tabs, "Live only" filter, reminders.
 - ⏳ Test real playback on the device and polish the failover.
 
 Details in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/RESEARCH.md`](docs/RESEARCH.md).

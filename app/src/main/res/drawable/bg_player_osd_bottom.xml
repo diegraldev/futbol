@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sombra inferior del OSD del reproductor: transparente arriba, opaca abajo. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="270"
+        android:endColor="#EE05080F"
+        android:startColor="#0005080F"
+        android:type="linear" />
+</shape>

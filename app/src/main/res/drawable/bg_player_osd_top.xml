@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sombra superior del OSD del reproductor: opaca arriba, transparente al centro.
+     angle=270 => degradado vertical de arriba (start) hacia abajo (end). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="270"
+        android:endColor="#0005080F"
+        android:startColor="#DD05080F"
+        android:type="linear" />
+</shape>

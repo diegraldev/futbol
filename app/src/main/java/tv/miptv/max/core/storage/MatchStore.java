@@ -35,11 +35,13 @@ public final class MatchStore {
                 JSONObject obj = new JSONObject();
                 obj.put("id", m.getId());
                 obj.put("hora", m.getHora());
+                obj.put("kickoffIso", m.getKickoffIso());
                 obj.put("liga", m.getLiga());
                 obj.put("local", m.getLocal());
                 obj.put("visitante", m.getVisitante());
                 obj.put("pais", m.getPais());
                 obj.put("url", m.getUrl());
+                obj.put("sourceCount", m.getSourceCount());
                 JSONArray links = new JSONArray();
                 for (String link : m.getLinks()) {
                     links.put(link);
@@ -73,11 +75,13 @@ public final class MatchStore {
                 Match m = new Match();
                 m.setId(obj.optString("id", ""));
                 m.setHora(obj.optString("hora", ""));
+                m.setKickoffIso(obj.optString("kickoffIso", ""));
                 m.setLiga(obj.optString("liga", ""));
                 m.setLocal(obj.optString("local", ""));
                 m.setVisitante(obj.optString("visitante", ""));
                 m.setPais(obj.optString("pais", ""));
                 m.setUrl(obj.optString("url", ""));
+                m.setSourceCount(obj.optInt("sourceCount", 0));
                 JSONArray links = obj.optJSONArray("links");
                 List<String> list = new ArrayList<>();
                 if (links != null) {

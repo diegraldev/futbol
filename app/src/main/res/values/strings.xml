@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">MIPtv Max</string>
+    <!-- ===== Existentes (NO borrar: M3UExportActivity y HlsProxyService las usan) ===== -->
+    <string name="app_name">Mi Fútbol TV</string>
     <string name="recargar">Recargar</string>
     <string name="exportar_m3u">Exportar M3U</string>
     <string name="config_fuentes">Configurar fuentes</string>
@@ -13,11 +14,77 @@
     <string name="partidos_cargados">%1$d partidos cargados</string>
     <string name="error_resolver">No se pudo resolver el stream</string>
     <string name="sin_streams">No se encontraron streams para este partido</string>
-    <string name="proxy_notif_title">MIPtv Max proxy activo</string>
+    <string name="proxy_notif_title">Mi Fútbol TV proxy activo</string>
     <string name="proxy_notif_text">TiviMate: http://IP-FIRE-TV:%1$d/playlist.m3u8</string>
     <string name="exportando">Exportando playlist…</string>
     <string name="export_ok">Playlist exportada a:\n%1$s</string>
     <string name="export_ok_short">M3U exportado correctamente</string>
     <string name="export_error">Error al exportar: %1$s</string>
     <string name="export_error_short">Error al exportar el M3U</string>
+
+    <!-- ===== Marca / barra superior ===== -->
+    <string name="brand_first">Mi Fútbol</string>
+    <string name="brand_max">TV</string>
+    <string name="brand_tagline">FÚTBOL EN VIVO</string>
+    <string name="clock_placeholder">--:--</string>
+    <string name="clock_ecu_suffix">ECU</string>
+    <string name="status_loading">Cargando agenda…</string>
+    <string name="status_summary">%1$d partidos · %2$d en vivo</string>
+    <string name="status_summary_simple">%1$d partidos</string>
+    <string name="btn_recargar_tv">Recargar</string>
+    <string name="btn_fuentes_tv">Fuentes</string>
+    <string name="btn_exportar_tv">Exportar M3U</string>
+
+    <!-- ===== Tabs (día / modo) ===== -->
+    <string name="tab_live">En Vivo</string>
+    <string name="tab_live_count">En Vivo (%1$d)</string>
+    <string name="tab_today">Hoy</string>
+    <string name="tab_tomorrow">Mañana</string>
+    <string name="tab_yesterday">Ayer</string>
+    <string name="tab_channels">Canales 24/7</string>
+
+    <!-- ===== Chips de liga ===== -->
+    <string name="chip_all">Todas</string>
+    <string name="chip_champions">Champions</string>
+    <string name="chip_premier">Premier</string>
+    <string name="chip_laliga">LaLiga</string>
+    <string name="chip_seriea">Serie A</string>
+    <string name="chip_bundesliga">Bundesliga</string>
+    <string name="chip_ligue1">Ligue 1</string>
+    <string name="chip_sudamerica">Sudamérica</string>
+    <string name="chip_otros">Otros</string>
+
+    <!-- ===== Separador de las cards de partido ===== -->
+    <string name="hero_vs">VS</string>
+
+    <!-- ===== Cards de partido ===== -->
+    <string name="badge_live_minute">● EN VIVO %1$d\'</string>
+    <string name="badge_live_short">● EN VIVO</string>
+    <string name="badge_final">FINAL</string>
+    <string name="badge_time_ecu">%1$s ECU</string>
+    <string name="badge_time_unknown">--:--</string>
+    <string name="sources_summary">● %1$d fuentes</string>
+    <string name="sources_summary_one">● 1 fuente</string>
+    <string name="sources_with_channels">%1$s · %2$s</string>
+    <string name="sources_none">● Sin fuentes</string>
+
+    <!-- ===== Canales 24/7 ===== -->
+    <string name="channel_live_badge">● EN VIVO 24/7</string>
+    <string name="channel_category_fallback">24/7</string>
+    <string name="channels_count">%1$d canales 24/7</string>
+
+    <!-- ===== Estados vacíos ===== -->
+    <string name="empty_live">No hay partidos en vivo ahora mismo.\nPrueba con «Hoy» o echa un vistazo a los Canales 24/7.</string>
+    <string name="empty_today">No hay partidos para hoy con este filtro.</string>
+    <string name="empty_tomorrow">No hay partidos para mañana con este filtro.</string>
+    <string name="empty_yesterday">No hubo partidos ayer con este filtro.</string>
+    <string name="empty_channels">No hay canales 24/7 disponibles.</string>
+    <string name="empty_filtered_league">No hay partidos de %1$s en esta vista.\nPrueba con «Todas» o cambia de pestaña.</string>
+    <string name="empty_generic">No hay contenido para mostrar.</string>
+    <string name="empty_refresh_hint">Pulsa «Recargar» con el control remoto.</string>
+
+    <!-- ===== Varios ===== -->
+    <string name="filtro_liga">Filtro de liga</string>
+    <string name="canales_247">Canales 24/7</string>
+    <string name="partido_destacado">Partido destacado</string>
 </resources>

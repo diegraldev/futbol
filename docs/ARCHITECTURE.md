@@ -1,4 +1,4 @@
-# Architecture — MIPtv Max
+# Architecture — Mi Fútbol TV
 
 ## Data flow
 
@@ -14,7 +14,7 @@ AgendaScraper.scrapeAll()
 
 MatchStore.save()  → JSON in SharedPreferences (offline cache)
 
-MainActivity → RecyclerView (4 columns) + league chips
+MainActivity → RecyclerView (3 columns) + league chips con emblema
   └─ MatchAdapter → real crest (CrestCache) or initials (CrestDrawable)
                   → "● EN VIVO 74'" badge (EcuTime) in red #FF3D3D
 
