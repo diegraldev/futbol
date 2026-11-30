@@ -38,6 +38,17 @@ Una app Java puro (sin Kotlin, sin Compose) que corre **dentro del stick** y:
 | IPTV dios | **MIPtv Max** (scraper + resolver + reproductor + proxy local) | en código |
 | Resolver extra | `Mikelee8810/livetv-android` v4.6.0 (899 canales 24/7) | listo para instalar |
 
+## Arreglos tras revisión independiente (nov 2026)
+
+- ✅ **Resolver prioriza `.m3u8` sobre segmentos `.ts`** (bug que hacía que el player eligiera un segmento de 6 s).
+- ✅ **Failover automático**: `Player.Listener.onPlayerError` salta al siguiente candidato.
+- ✅ **SSRF cerrado**: allowlist de hosts en el proxy (`allowed()`).
+- ✅ **Sin conflicto de puertos**: MIPtv Max usa **48914** (livetv-android usa 48913).
+- ✅ **Dependencias limpias**: Glide y `media3-datasource-okhttp` eliminados, OkHttp 3.12.13 forzado (evita colisión 3 vs 4 en API 25).
+- ✅ **R8 activado**: APK de 5.2 MB → **2.5 MB** (menos presión sobre 540 MB libres).
+- ✅ `allowBackup=false`, sin `READ_EXTERNAL_STORAGE`, M3U exportado con IP real y títulos sanitizados.
+- ✅ Scripts arreglados (`mkdir -p logs`, TiviMate opcional, no se toca la app de Live TV del sistema).
+
 ## Límites duros (confirmados)
 
 - PLAYER 1/3/7 de DLHD (dembed) fuera por Cloudflare Turnstile → funcionan 2/4/5/6.

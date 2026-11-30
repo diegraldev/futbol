@@ -78,13 +78,16 @@ public class PlayerActivity extends AppCompatActivity {
         resolveAndPlay(matchUrl);
     }
 
+    private List<StreamResolver.Result> streams;
+    private int streamIndex = 0;
+
     private void resolveAndPlay(final String matchUrl) {
         executor.execute(new Runnable() {
             @Override
             public void run() {
-                final List<StreamResolver.Result> streams;
+                final List<StreamResolver.Result> found;
                 try {
-                    streams = (matchUrl != null && !matchUrl.isEmpty())
+                    found = (matchUrl != null && !matchUrl.isEmpty())
                             ? StreamResolver.resolve(matchUrl)
                             : Collections.<StreamResolver.Result>emptyList();
                 } catch (final Exception e) {
@@ -102,22 +105,30 @@ public class PlayerActivity extends AppCompatActivity {
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
-                        if (streams == null || streams.isEmpty()) {
+                        if (found == null || found.isEmpty()) {
                             Toast.makeText(PlayerActivity.this,
                                     R.string.sin_streams, Toast.LENGTH_LONG).show();
                             return;
                         }
-                        startPlayback(streams.get(0));
+                        streams = found;
+                        streamIndex = 0;
+                        startPlayback(streamIndex);
                     }
                 });
             }
         });
     }
 
-    private void startPlayback(StreamResolver.Result result) {
+    private void startPlayback(final int index) {
+        if (streams == null || index >= streams.size()) {
+            Toast.makeText(this, "No hay más fuentes disponibles", Toast.LENGTH_LONG).show();
+            return;
+        }
+        streamIndex = index;
+        StreamResolver.Result result = streams.get(index);
         String referer = result.referer;
         if (referer == null || referer.isEmpty()) {
-            referer = "https://pelotalibres.net/";
+            referer = "https://futbol-libre.app/";
         }
 
         DefaultHttpDataSource.Factory dataSourceFactory = new DefaultHttpDataSource.Factory()
@@ -140,8 +151,28 @@ public class PlayerActivity extends AppCompatActivity {
                 .setAllowChunklessPreparation(true)
                 .createMediaSource(MediaItem.fromUri(Uri.parse(result.url)));
 
+        if (player != null) {
+            player.release();
+            player = null;
+        }
         player = new ExoPlayer.Builder(this).build();
         playerView.setPlayer(player);
+        player.addListener(new androidx.media3.common.Player.Listener() {
+            @Override
+            public void onPlayerError(androidx.media3.common.PlaybackException error) {
+                Log.w(TAG, "Fuente " + index + " falló: " + error.getMessage());
+                if (streams != null && index + 1 < streams.size()) {
+                    startPlayback(index + 1);   // failover automático al siguiente candidato
+                } else {
+                    runOnUiThread(new Runnable() {
+                        @Override public void run() {
+                            Toast.makeText(PlayerActivity.this,
+                                    "Ninguna fuente funcionó", Toast.LENGTH_LONG).show();
+                        }
+                    });
+                }
+            }
+        });
         player.setMediaSource(mediaSource);
         player.prepare();
         player.setPlayWhenReady(true);

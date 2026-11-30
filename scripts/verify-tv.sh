@@ -4,6 +4,7 @@ TV_HOST="${TV_HOST:?Pon TV_HOST=IP del stick}"
 ADB="adb -s ${TV_HOST}:5555"
 set -euo pipefail
 
+mkdir -p logs
 adb connect "${TV_HOST}:5555" >/dev/null
 echo "== HOME =="
 $ADB shell 'dumpsys activity activities | grep -i mResumedActivity'

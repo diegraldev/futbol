@@ -49,7 +49,30 @@ import tv.miptv.max.ui.MainActivity;
 public class HlsProxyService extends Service {
 
     private static final String TAG = "HlsProxyService";
-    private static final int PORT = 48913;
+    // 48913 lo usa livetv-android; usamos 48914 para no colisionar si coexisten.
+    private static final int PORT = 48914;
+
+    /** Solo hosts de fuentes conocidas: evita que el stick sea un proxy SSRF abierto. */
+    private static final String[] ALLOWED_HOSTS = {
+            "futbol-libre.app", "librefutboltv.sx", "la18hd.su", "streamxhd.click",
+            "rojadirecta.st", "rojadirectago.city", "tvrojadirecta.info",
+            "pirlotv.la", "alangulotv.cx", "thedaddy.li", "daddylive.li",
+            "iptv.org.ua", "00x00.es", "iptvx.one", "github.io", "githubusercontent.com"
+    };
+
+    private static boolean allowed(String url) {
+        try {
+            String host = new URI(url).getHost();
+            if (host == null) return false;
+            host = host.toLowerCase();
+            for (String a : ALLOWED_HOSTS) {
+                if (host.equals(a) || host.endsWith("." + a)) return true;
+            }
+            return false;
+        } catch (Exception e) {
+            return false;
+        }
+    }
 
     private ProxyServer server;
     private PowerManager.WakeLock wakeLock;
@@ -129,7 +152,7 @@ public class HlsProxyService extends Service {
                     return newFixedLengthResponse(Response.Status.OK, "text/plain", "ok");
                 }
                 if ("/playlist.m3u8".equals(path)) {
-                    return servePlaylist();
+                    return servePlaylist(session.getHeaders().get("host"));
                 }
                 if ("/live/manifest.m3u8".equals(path)) {
                     return serveManifest(params);
@@ -147,7 +170,7 @@ public class HlsProxyService extends Service {
         }
 
         /** Build an M3U where every channel points back to our manifest route. */
-        private Response servePlaylist() {
+        private Response servePlaylist(String hostHeader) {
             List<Match> matches = MatchStore.load(getContextSafe());
             if (matches == null || matches.isEmpty()) {
                 matches = AgendaScraper.scrapeAll();
@@ -167,7 +190,8 @@ public class HlsProxyService extends Service {
                         .append("\" tvg-logo=\"").append(escapeAttr(logo))
                         .append("\" group-title=\"").append(escapeAttr(group))
                         .append("\",").append(name).append('\n');
-                sb.append("/live/manifest.m3u8?id=")
+                String base = "http://" + (hostHeader == null ? "127.0.0.1:48914" : hostHeader);
+                sb.append(base).append("/live/manifest.m3u8?id=")
                         .append(enc(match.getId()))
                         .append("&url=").append(enc(match.getUrl()))
                         .append("&referer=").append(enc(match.getUrl()))
@@ -184,6 +208,10 @@ public class HlsProxyService extends Service {
             if (url == null) {
                 return newFixedLengthResponse(Response.Status.BAD_REQUEST,
                         "text/plain", "Falta url");
+            }
+            if (!allowed(url)) {
+                return newFixedLengthResponse(Response.Status.FORBIDDEN,
+                        "text/plain", "Host no permitido");
             }
 
             String manifest = HttpGet.get(url, referer, client);
@@ -271,6 +299,10 @@ public class HlsProxyService extends Service {
             if (url == null) {
                 return newFixedLengthResponse(Response.Status.BAD_REQUEST,
                         "text/plain", "Falta url");
+            }
+            if (!allowed(url)) {
+                return newFixedLengthResponse(Response.Status.FORBIDDEN,
+                        "text/plain", "Host no permitido");
             }
             Request.Builder builder = new Request.Builder()
                     .url(url)

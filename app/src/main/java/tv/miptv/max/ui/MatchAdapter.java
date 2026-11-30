@@ -8,7 +8,6 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
-import com.bumptech.glide.Glide;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -59,12 +58,9 @@ public class MatchAdapter extends RecyclerView.Adapter<MatchAdapter.ViewHolder> 
         holder.liga.setText(match.getLiga().isEmpty()
                 ? match.getPais() : match.getLiga());
 
-        // Bound memory cache: use a small override so Glide doesn't hoard
-        // bitmaps on the limited-memory Fire TV Stick.
-        Glide.with(holder.itemView.getContext())
-                .load(R.drawable.ic_match_placeholder)
-                .override(160, 90)
-                .into(holder.logo);
+        // Imagen estática: nada de Glide. Ahorramos ~500 KB de DEX, la
+        // inicialización de Glide y su caché global de bitmaps en 540 MB libres.
+        holder.logo.setImageResource(R.drawable.ic_match_placeholder);
 
         holder.itemView.setOnClickListener(new View.OnClickListener() {
             @Override

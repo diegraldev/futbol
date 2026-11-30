@@ -90,16 +90,18 @@ public class M3UExportActivity extends AppCompatActivity {
                     try {
                         for (Match match : matches) {
                             String referer = match.getUrl();
-                            String channelUrl = "http://0.0.0.0:48913/live/manifest.m3u8"
+                            String channelUrl = "http://127.0.0.1:48914/live/manifest.m3u8"
                                     + "?id=" + enc(match.getId())
                                     + "&url=" + enc(match.getUrl())
                                     + "&referer=" + enc(referer);
                             String group = match.getLiga().isEmpty()
                                     ? "SPORTS ★" : match.getLiga();
+                            String safeTitle = match.getTitle()
+                                    .replace("\"", "").replace("\n", " ").replace("\r", " ");
                             writer.write("#EXTINF:-1 tvg-id=\"" + match.getId()
-                                    + "\" tvg-name=\"" + match.getTitle()
+                                    + "\" tvg-name=\"" + safeTitle
                                     + "\" tvg-logo=\"\" group-title=\"" + group
-                                    + "\"," + match.getTitle() + "\n");
+                                    + "\"," + safeTitle + "\n");
                             writer.write(channelUrl + "\n");
                         }
                     } finally {

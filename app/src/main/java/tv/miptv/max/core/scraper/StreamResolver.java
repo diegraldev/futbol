@@ -289,10 +289,19 @@ public final class StreamResolver {
     }
 
     private static List<Result> toResults(Set<String> urls, String referer) {
-        List<Result> results = new ArrayList<>();
+        // Los segmentos .ts sueltos son inútiles para HlsMediaSource y suelen
+        // aparecer ANTES que el manifest en el HTML. Los manifest van primero.
+        List<Result> manifests = new ArrayList<>();
+        List<Result> segments = new ArrayList<>();
         for (String url : urls) {
-            results.add(new Result(url, referer));
+            String path = url.toLowerCase();
+            int q = path.indexOf('?');
+            if (q > 0) path = path.substring(0, q);
+            Result r = new Result(url, referer);
+            if (path.endsWith(".m3u8")) manifests.add(r);
+            else segments.add(r);
         }
-        return results;
+        manifests.addAll(segments);
+        return manifests;
     }
 }

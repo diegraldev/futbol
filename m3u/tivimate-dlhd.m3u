@@ -1,11 +1,8 @@
-#EXTM3U
-# Los IDs se resuelven en el dispositivo por livetv-android / MIPtv Max HlsProxyService
-# en http://IP_DEL_STICK:48913. Sustituye 192.168.1.40 por la IP real del stick.
-#EXTINF:-1 group-title="DLHD",ESPN USA
-http://192.168.1.40:48913/live/manifest.m3u8?id=44&player=2
-#EXTINF:-1 group-title="DLHD",TNT Sports
-http://192.168.1.40:48913/live/manifest.m3u8?id=51&player=2
-#EXTINF:-1 group-title="DLHD",beIN Sports
-http://192.168.1.40:48913/live/manifest.m3u8?id=60&player=4
-#EXTINF:-1 group-title="DLHD",DAZN 1
-http://192.168.1.40:48913/live/manifest.m3u8?id=70&player=5
+#EXTM3U url-tvg="http://iptvx.one/epg/epg.xml.gz"
+# M3U de prueba para el proxy de MIPtv Max (puerto 48914).
+# La app genera el M3U REAL dinámico en /sdcard/Download/miptv-max.m3u al pulsar "Exportar".
+# Sustituye 127.0.0.1 por la IP del stick si TiviMate corre en otro dispositivo.
+#EXTINF:-1 group-title="SPORTS ★",DAZN 1 (via MIPtv proxy)
+http://127.0.0.1:48914/live/manifest.m3u8?id=dazn1&url=http%3A%2F%2Fs2.00x00.es%2F10404%2Findex.m3u8%3Ftoken%3D0C0BB8C458E3&referer=http%3A%2F%2Fs2.00x00.es%2F
+#EXTINF:-1 group-title="SPORTS ★",ESPN Premium ES (via MIPtv proxy)
+http://127.0.0.1:48914/live/manifest.m3u8?id=espnprem&url=http%3A%2F%2F181.224.255.210%3A8001%2Fplay%2Fa0pt%2Findex.m3u8&referer=http%3A%2F%2F181.224.255.210%3A8001%2F
