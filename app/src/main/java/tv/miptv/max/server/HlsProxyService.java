@@ -112,7 +112,7 @@ public class HlsProxyService extends Service {
     }
 
     /** NanoHTTPD implementation. */
-    private static class ProxyServer extends NanoHTTPD {
+    private class ProxyServer extends NanoHTTPD {
 
         private final OkHttpClient client = new OkHttpClient.Builder().build();
 
@@ -281,11 +281,12 @@ public class HlsProxyService extends Service {
             if (!referer.isEmpty()) {
                 builder.header("Referer", referer);
             }
-            Response upstream = client.newCall(builder.build()).execute();
+            okhttp3.Response upstream = client.newCall(builder.build()).execute();
             if (!upstream.isSuccessful()) {
+                int code = upstream.code();
                 upstream.close();
                 return newFixedLengthResponse(Response.Status.NOT_FOUND,
-                        "text/plain", "Upstream HTTP " + upstream.code());
+                        "text/plain", "Upstream HTTP " + code);
             }
             ResponseBody body = upstream.body();
             if (body == null) {
@@ -293,7 +294,7 @@ public class HlsProxyService extends Service {
                 return newFixedLengthResponse(Response.Status.NOT_FOUND,
                         "text/plain", "Cuerpo vacío");
             }
-            final Response upstreamRef = upstream;
+            final okhttp3.Response upstreamRef = upstream;
             InputStream stream = new InputStream() {
                 private final InputStream delegate = body.byteStream();
 

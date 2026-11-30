@@ -20,7 +20,7 @@ echo "== 3. Instalar TiviMate FREE =="
 $ADB install -r apk/tivimate.apk
 
 echo "== 4. Instalar MIPtv Max =="
-$ADB install -r app/build/outputs/apk/release/app-armeabi-v7a-release.apk
+$ADB install -r apk/miptv-max-release.apk
 
 echo "== 5. Instalar livetv-android (resolver on-device) =="
 $ADB install -r apk/livetv-android.apk

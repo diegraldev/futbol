@@ -45,7 +45,7 @@ public final class AgendaScraper {
     private static final Pattern TEAM_SPLIT = Pattern.compile(
             "\\s*(?:vs\\.?|vs\\.|-|–|—|\\|)\\s*", Pattern.CASE_INSENSITIVE);
 
-    private static final Pattern TAG = Pattern.compile("<[^>]+>");
+    private static final Pattern HTML_TAG = Pattern.compile("<[^>]+>");
     private static final Pattern WS = Pattern.compile("\\s+");
 
     private AgendaScraper() {
@@ -201,7 +201,7 @@ public final class AgendaScraper {
         if (s == null) {
             return "";
         }
-        String noTags = TAG.matcher(s).replaceAll(" ");
+        String noTags = HTML_TAG.matcher(s).replaceAll(" ");
         noTags = noTags.replace("&nbsp;", " ")
                 .replace("&amp;", "&")
                 .replace("&#039;", "'")

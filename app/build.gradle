@@ -4,7 +4,7 @@ plugins {
 
 android {
     namespace 'tv.miptv.max'
-    compileSdk 34
+    compileSdk 35
 
     defaultConfig {
         applicationId 'tv.miptv.max'
@@ -16,6 +16,13 @@ android {
         ndk {
             abiFilters 'armeabi-v7a'
         }
+    }
+
+    lint {
+        // Esta app se instala por sideload en Fire OS 6; no se publica en Google Play.
+        disable 'ExpiredTargetSdkVersion', 'TargetSdkVersion'
+        abortOnError false
+        checkReleaseBuilds false
     }
 
     buildTypes {

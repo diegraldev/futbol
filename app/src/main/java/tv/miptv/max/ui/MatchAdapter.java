@@ -28,8 +28,7 @@ public class MatchAdapter extends RecyclerView.Adapter<MatchAdapter.ViewHolder> 
 
     public MatchAdapter(OnMatchClickListener listener) {
         this.listener = listener;
-        // Keep inflated cards alive while scrolling the grid.
-        setItemViewCacheSize(6);
+        // RecyclerView.setItemViewCacheSize(6) is applied in MainActivity.
     }
 
     public void submitList(List<Match> items) {

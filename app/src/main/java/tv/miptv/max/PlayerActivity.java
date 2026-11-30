@@ -11,17 +11,18 @@ import android.widget.Toast;
 
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
-
-import com.google.android.exoplayer2.MediaItem;
-import com.google.android.exoplayer2.database.StandaloneDatabaseProvider;
-import com.google.android.exoplayer2.source.MediaSource;
-import com.google.android.exoplayer2.source.hls.HlsMediaSource;
-import com.google.android.exoplayer2.ui.PlayerView;
-import com.google.android.exoplayer2.upstream.DefaultHttpDataSource;
-import com.google.android.exoplayer2.upstream.cache.CacheDataSource;
-import com.google.android.exoplayer2.upstream.cache.LeastRecentlyUsedCacheEvictor;
-import com.google.android.exoplayer2.upstream.cache.SimpleCache;
-import com.google.android.exoplayer2.ExoPlayer;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.database.StandaloneDatabaseProvider;
+import androidx.media3.datasource.DataSource;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.cache.CacheDataSource;
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor;
+import androidx.media3.datasource.cache.SimpleCache;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.hls.HlsMediaSource;
+import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.ui.PlayerView;
 
 import java.io.File;
 import java.util.Collections;
@@ -29,10 +30,10 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-import tv.miptv.max.core.model.Match;
 import tv.miptv.max.core.scraper.StreamResolver;
 
 /** Full-screen HLS player for a selected match. */
+@UnstableApi
 public class PlayerActivity extends AppCompatActivity {
 
     private static final String TAG = "PlayerActivity";
@@ -51,8 +52,6 @@ public class PlayerActivity extends AppCompatActivity {
         Button btnExportar = findViewById(R.id.btnExportarPlayer);
 
         String matchUrl = getIntent().getStringExtra("match_url");
-        String title = getIntent().getStringExtra("match_title");
-        if (title == null) title = getString(R.string.app_name);
 
         executor = Executors.newSingleThreadExecutor();
         File cacheDir = new File(getCacheDir(), "miptv-media");
@@ -88,7 +87,7 @@ public class PlayerActivity extends AppCompatActivity {
                     streams = (matchUrl != null && !matchUrl.isEmpty())
                             ? StreamResolver.resolve(matchUrl)
                             : Collections.<StreamResolver.Result>emptyList();
-                } catch (Exception e) {
+                } catch (final Exception e) {
                     Log.e(TAG, "Error resolviendo stream: " + e.getMessage());
                     runOnUiThread(new Runnable() {
                         @Override
@@ -129,8 +128,7 @@ public class PlayerActivity extends AppCompatActivity {
                         Collections.<String, String>singletonMap("Referer", referer))
                 .setAllowCrossProtocolRedirects(true);
 
-        com.google.android.exoplayer2.upstream.DataSource.Factory upstream =
-                dataSourceFactory;
+        DataSource.Factory upstream = dataSourceFactory;
         if (cache != null) {
             upstream = new CacheDataSource.Factory()
                     .setCache(cache)
