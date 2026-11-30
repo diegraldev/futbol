@@ -58,9 +58,12 @@ public class MatchAdapter extends RecyclerView.Adapter<MatchAdapter.ViewHolder> 
         holder.liga.setText(match.getLiga().isEmpty()
                 ? match.getPais() : match.getLiga());
 
-        // Imagen estática: nada de Glide. Ahorramos ~500 KB de DEX, la
-        // inicialización de Glide y su caché global de bitmaps en 540 MB libres.
-        holder.logo.setImageResource(R.drawable.ic_match_placeholder);
+        // Escudos procedurales: círculo con color determinista por equipo y
+        // sus iniciales. Cero red, cero bitmaps, inmune al DNS filter.
+        holder.escudoLocal.setImageDrawable(
+                CrestDrawable.create(holder.itemView.getResources(), match.getLocal()));
+        holder.escudoVisitante.setImageDrawable(
+                CrestDrawable.create(holder.itemView.getResources(), match.getVisitante()));
 
         holder.itemView.setOnClickListener(new View.OnClickListener() {
             @Override
@@ -82,7 +85,8 @@ public class MatchAdapter extends RecyclerView.Adapter<MatchAdapter.ViewHolder> 
         final TextView visitante;
         final TextView hora;
         final TextView liga;
-        final android.widget.ImageView logo;
+        final android.widget.ImageView escudoLocal;
+        final android.widget.ImageView escudoVisitante;
 
         ViewHolder(View itemView) {
             super(itemView);
@@ -90,7 +94,8 @@ public class MatchAdapter extends RecyclerView.Adapter<MatchAdapter.ViewHolder> 
             visitante = itemView.findViewById(R.id.textVisitante);
             hora = itemView.findViewById(R.id.textHora);
             liga = itemView.findViewById(R.id.textLiga);
-            logo = itemView.findViewById(R.id.imageLogo);
+            escudoLocal = itemView.findViewById(R.id.imageLocal);
+            escudoVisitante = itemView.findViewById(R.id.imageVisitante);
         }
     }
 }

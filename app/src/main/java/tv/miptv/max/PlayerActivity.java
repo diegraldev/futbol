@@ -87,9 +87,21 @@ public class PlayerActivity extends AppCompatActivity {
             public void run() {
                 final List<StreamResolver.Result> found;
                 try {
-                    found = (matchUrl != null && !matchUrl.isEmpty())
-                            ? StreamResolver.resolve(matchUrl)
-                            : Collections.<StreamResolver.Result>emptyList();
+                    List<StreamResolver.Result> resolved = Collections.emptyList();
+                    if (matchUrl != null && !matchUrl.isEmpty()) {
+                        // 1) La API oficial de futbol-libre.app es la fuente más fiable
+                        //    cuando está disponible (devuelve el embed real).
+                        String slug = matchUrl.substring(matchUrl.lastIndexOf('/') + 1);
+                        String api = tv.miptv.max.core.scraper.AgendaScraper.resolvePlaybackUrl(slug);
+                        if (api != null && !api.isEmpty()) {
+                            resolved = new java.util.ArrayList<>();
+                            resolved.add(new StreamResolver.Result(api, "https://futbol-libre.app/"));
+                        } else {
+                            // 2) Fallback: minería del HTML del partido.
+                            resolved = StreamResolver.resolve(matchUrl);
+                        }
+                    }
+                    found = resolved;
                 } catch (final Exception e) {
                     Log.e(TAG, "Error resolviendo stream: " + e.getMessage());
                     runOnUiThread(new Runnable() {

@@ -161,32 +161,61 @@ public final class AgendaScraper {
         return result;
     }
 
-    /** Parse specifically the card layout used by futbol-libre.app / agenda18. */
+    /** Parse the real card layout of futbol-libre.app (verificado 30-nov-2026). */
     private static void parseFutbolLibreApp(String html, String baseUrl, List<Match> result) {
-        // Cada partido: <time datetime="...">Hora</time> ... <a ...>Local - Visitante</a>
+        // Tarjeta real:
+        // <div class="source-agenda-event" data-source-instant="2026-11-29T17:00:00+00:00"...>
+        //   <button ...><span class="source-agenda-time">17:00</span>
+        //   <strong><span class="source-agenda-competition">Super Lig:</span> Fenerbahçe vs BB Erzurumspor</strong>
+        //   <a class="agenda-source-button" href="/match/slug#source=21151"><small>ESPN 5</small></a> ...
+        //   <a class="agenda-open-match" href="/match/slug">Abrir partido</a>
         Pattern card = Pattern.compile(
-                "<time\\b[^>]*datetime=['\"]([^'\"]+)['\"][^>]*>(.*?)</time>"
-                        + "([\\s\\S]{0,2500}?)"
-                        + "<a\\b[^>]*href=['\"]([^'\"]+)['\"][^>]*>(.*?)</a>",
+                "<div\\s+class=[\"']source-agenda-event[\"'][^>]*"
+                        + "data-source-instant=[\"']([^\"']+)[\"'][\\s\\S]{0,4000}?"
+                        + "<strong[^>]*>([\\s\\S]*?)</strong>[\\s\\S]{0,4000}?"
+                        + "<a\\s+class=[\"']agenda-open-match[\"']\\s+href=[\"']([^\"']+)[\"']",
                 Pattern.CASE_INSENSITIVE);
         Matcher c = card.matcher(html);
         while (c.find()) {
             String datetime = c.group(1);
-            String href = c.group(4);
-            String anchor = clean(c.group(5));
-            String[] teams = splitTeams(anchor);
+            // Solo partidos de hoy (hora local del dispositivo, ya sincronizada).
+            if (datetime != null && datetime.length() >= 10) {
+                String day = datetime.substring(0, 10);
+                java.text.SimpleDateFormat sdf =
+                        new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US);
+                String today = sdf.format(new java.util.Date());
+                if (!day.equals(today)) continue;
+            }
+            String title = clean(c.group(2));           // "Super Lig: Fenerbahçe vs BB Erzurumspor"
+            String href = c.group(3);
+            int colon = title.indexOf(':');
+            String liga = colon > 0 ? title.substring(0, colon).trim() : "Fútbol";
+            String teamsText = colon > 0 ? title.substring(colon + 1).trim() : title;
+            String[] teams = splitTeams(teamsText);
             if (teams == null) continue;
             String absolute = resolve(baseUrl, href);
             if (absolute == null) continue;
+
             Match match = new Match();
             match.setId(Integer.toHexString(absolute.hashCode()));
             match.setLocal(teams[0]);
             match.setVisitante(teams[1]);
             match.setHora(formatTime(datetime));
-            match.setLiga(guessLeague(html, c.start(), anchor));
+            match.setLiga(liga);
             match.setPais("Español");
             match.setUrl(absolute);
             match.addLink(absolute);
+
+            // Los nombres de canal en español están en los <small> de cada fuente.
+            Pattern source = Pattern.compile(
+                    "<a[^>]*class=[\"']agenda-source-button[\"'][^>]*href=[\"']([^\"']+)[\"'][^>]*>"
+                            + "[\\s\\S]{0,200}?<small>([^<]+)</small>",
+                    Pattern.CASE_INSENSITIVE);
+            Matcher s = source.matcher(c.group(0));
+            while (s.find()) {
+                String srcUrl = resolve(baseUrl, s.group(1));
+                if (srcUrl != null) match.addLink(srcUrl + "|" + clean(s.group(2)));
+            }
             result.add(match);
         }
     }

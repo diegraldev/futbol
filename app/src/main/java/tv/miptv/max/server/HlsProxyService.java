@@ -104,7 +104,7 @@ public class HlsProxyService extends Service {
         return new Notification.Builder(this)
                 .setSmallIcon(R.drawable.ic_stat_proxy)
                 .setContentTitle(getString(R.string.proxy_notif_title))
-                .setContentText(getString(R.string.proxy_notif_text, String.valueOf(PORT)))
+                .setContentText(getString(R.string.proxy_notif_text, PORT))
                 .setContentIntent(pi)
                 .setOngoing(true)
                 .build();
