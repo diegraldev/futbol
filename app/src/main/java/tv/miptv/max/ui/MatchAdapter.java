@@ -1,5 +1,6 @@
 package tv.miptv.max.ui;
 
+import android.graphics.Bitmap;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -24,6 +25,7 @@ public class MatchAdapter extends RecyclerView.Adapter<MatchAdapter.ViewHolder> 
 
     private final List<Match> matches = new ArrayList<>();
     private final OnMatchClickListener listener;
+    private CrestCache crestCache;
 
     public MatchAdapter(OnMatchClickListener listener) {
         this.listener = listener;
@@ -48,6 +50,15 @@ public class MatchAdapter extends RecyclerView.Adapter<MatchAdapter.ViewHolder> 
         return new ViewHolder(view);
     }
 
+    private void setCrest(android.widget.ImageView view, String team) {
+        Bitmap real = crestCache.get(team);
+        if (real != null) {
+            view.setImageBitmap(real);
+        } else {
+            view.setImageDrawable(CrestDrawable.create(view.getResources(), team));
+        }
+    }
+
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
         final Match match = matches.get(position);
@@ -55,15 +66,25 @@ public class MatchAdapter extends RecyclerView.Adapter<MatchAdapter.ViewHolder> 
         holder.visitante.setText(match.getVisitante());
         holder.hora.setText(match.getHora().isEmpty()
                 ? "EN VIVO" : match.getHora());
-        holder.liga.setText(match.getLiga().isEmpty()
-                ? match.getPais() : match.getLiga());
+        String liga = match.getLiga() == null ? "" : match.getLiga().trim();
+        if (liga.isEmpty()) {
+            liga = match.getPais() == null ? "OTROS" : match.getPais();
+        } else {
+            String l = liga.toLowerCase(java.util.Locale.US);
+            boolean top = false;
+            String[] tops = {"premier", "laliga", "liga", "serie a", "bundesliga",
+                    "ligue 1", "champions", "uefa"};
+            for (String t : tops) if (l.contains(t)) { top = true; break; }
+            if (!top) liga = "OTROS · " + liga;
+        }
+        holder.liga.setText(liga);
 
-        // Escudos procedurales: círculo con color determinista por equipo y
-        // sus iniciales. Cero red, cero bitmaps, inmune al DNS filter.
-        holder.escudoLocal.setImageDrawable(
-                CrestDrawable.create(holder.itemView.getResources(), match.getLocal()));
-        holder.escudoVisitante.setImageDrawable(
-                CrestDrawable.create(holder.itemView.getResources(), match.getVisitante()));
+        // Escudo REAL del pack offline si existe; si no, iniciales procedurales.
+        if (crestCache == null) {
+            crestCache = new CrestCache(holder.itemView.getContext());
+        }
+        setCrest(holder.escudoLocal, match.getLocal());
+        setCrest(holder.escudoVisitante, match.getVisitante());
 
         holder.itemView.setOnClickListener(new View.OnClickListener() {
             @Override

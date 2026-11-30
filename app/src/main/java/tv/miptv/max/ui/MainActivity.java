@@ -143,6 +143,7 @@ public class MainActivity extends AppCompatActivity implements MatchAdapter.OnMa
                     ? AgendaScraper.scrapeAll()
                     : AgendaScraper.scrapeAll(sources);
             if (matches != null && !matches.isEmpty()) {
+                AgendaScraper.sortByLeague(matches);   // 5 grandes ligas primero, OTROS al final
                 MatchStore.save(MainActivity.this, matches);
             }
             return matches;
@@ -154,6 +155,7 @@ public class MainActivity extends AppCompatActivity implements MatchAdapter.OnMa
             if (matches == null || matches.isEmpty()) {
                 List<Match> cached = MatchStore.load(MainActivity.this);
                 if (!cached.isEmpty()) {
+                    AgendaScraper.sortByLeague(cached);
                     adapter.submitList(cached);
                     Toast.makeText(MainActivity.this,
                             R.string.sin_conexion_cache, Toast.LENGTH_LONG).show();

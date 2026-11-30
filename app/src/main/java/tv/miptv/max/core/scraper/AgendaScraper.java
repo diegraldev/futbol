@@ -80,6 +80,40 @@ public final class AgendaScraper {
     private static final Pattern HTML_TAG = Pattern.compile("<[^>]+>");
     private static final Pattern WS = Pattern.compile("\\s+");
 
+    /** Las 5 grandes ligas + Champions van primero; el resto se agrupa en OTROS. */
+    private static final String[] TOP_LEAGUES = {
+            "premier", "laliga", "liga", "serie a", "bundesliga", "ligue 1",
+            "champions", "uefa"
+    };
+
+    /** Ordena por liga: grandes ligas primero, OTROS al final. */
+    public static void sortByLeague(List<Match> matches) {
+        if (matches == null) return;
+        java.util.Collections.sort(matches, new java.util.Comparator<Match>() {
+            @Override
+            public int compare(Match a, Match b) {
+                int ra = rank(a.getLiga()), rb = rank(b.getLiga());
+                if (ra != rb) return ra - rb;
+                String la = a.getLiga() == null ? "" : a.getLiga();
+                String lb = b.getLiga() == null ? "" : b.getLiga();
+                int c = la.compareToIgnoreCase(lb);
+                if (c != 0) return c;
+                String ha = a.getHora() == null ? "" : a.getHora();
+                String hb = b.getHora() == null ? "" : b.getHora();
+                return ha.compareTo(hb);
+            }
+        });
+    }
+
+    private static int rank(String liga) {
+        if (liga == null) return 99;
+        String l = liga.toLowerCase(java.util.Locale.US);
+        for (int i = 0; i < TOP_LEAGUES.length; i++) {
+            if (l.contains(TOP_LEAGUES[i])) return i;
+        }
+        return 50; // OTROS
+    }
+
     private AgendaScraper() {
     }
 
