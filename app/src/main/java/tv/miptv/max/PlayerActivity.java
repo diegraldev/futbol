@@ -89,15 +89,14 @@ public class PlayerActivity extends AppCompatActivity {
                 try {
                     List<StreamResolver.Result> resolved = Collections.emptyList();
                     if (matchUrl != null && !matchUrl.isEmpty()) {
-                        // 1) La API oficial de futbol-libre.app es la fuente más fiable
-                        //    cuando está disponible (devuelve el embed real).
                         String slug = matchUrl.substring(matchUrl.lastIndexOf('/') + 1);
-                        String api = tv.miptv.max.core.scraper.AgendaScraper.resolvePlaybackUrl(slug);
-                        if (api != null && !api.isEmpty()) {
+                        // 1) FLUJO REAL: API type=event -> proveedor -> .m3u8
+                        StreamResolver.Result real = StreamResolver.resolveForMatch(slug);
+                        if (real != null) {
                             resolved = new java.util.ArrayList<>();
-                            resolved.add(new StreamResolver.Result(api, "https://futbol-libre.app/"));
+                            resolved.add(real);
                         } else {
-                            // 2) Fallback: minería del HTML del partido.
+                            // 2) Fallback: minería genérica del HTML.
                             resolved = StreamResolver.resolve(matchUrl);
                         }
                     }

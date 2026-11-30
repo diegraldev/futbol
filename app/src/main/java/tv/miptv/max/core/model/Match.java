@@ -11,6 +11,7 @@ public class Match {
 
     private String id = "";
     private String hora = "";
+    private String kickoffIso = "";
     private String liga = "";
     private String local = "";
     private String visitante = "";
@@ -36,6 +37,10 @@ public class Match {
     public void setHora(String hora) {
         this.hora = hora == null ? "" : hora;
     }
+
+    public String getKickoffIso() { return kickoffIso; }
+
+    public void setKickoffIso(String iso) { this.kickoffIso = iso == null ? "" : iso; }
 
     public String getLiga() {
         return liga;

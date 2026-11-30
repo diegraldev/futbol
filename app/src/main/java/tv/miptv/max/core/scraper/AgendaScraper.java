@@ -235,6 +235,7 @@ public final class AgendaScraper {
             match.setLocal(teams[0]);
             match.setVisitante(teams[1]);
             match.setHora(formatTime(datetime));
+            match.setKickoffIso(datetime);
             match.setLiga(liga);
             match.setPais("Español");
             match.setUrl(absolute);
@@ -310,20 +311,13 @@ public final class AgendaScraper {
     }
 
     private static String formatTime(String datetime) {
-        if (datetime == null || datetime.isEmpty()) {
-            return "";
-        }
-        String value = datetime.trim();
-        // ISO-8601: 2026-11-30T20:00:00+01:00 -> 20:00
+        if (datetime == null || datetime.isEmpty()) return "";
+        // Convertir SIEMPRE a hora Ecuador (UTC-5), no a la hora cruda del feed.
+        long ms = tv.miptv.max.ui.EcuTime.parseIso(datetime);
+        if (ms >= 0) return tv.miptv.max.ui.EcuTime.horaEcu(ms);
         Pattern iso = Pattern.compile("T(\\d{2}:\\d{2})");
-        Matcher m = iso.matcher(value);
-        if (m.find()) {
-            return m.group(1);
-        }
-        if (value.length() <= 12) {
-            return value;
-        }
-        return value.substring(0, 5);
+        Matcher m = iso.matcher(datetime.trim());
+        return m.find() ? m.group(1) : datetime.trim();
     }
 
     private static String clean(String s) {

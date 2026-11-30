@@ -64,8 +64,17 @@ public class MatchAdapter extends RecyclerView.Adapter<MatchAdapter.ViewHolder> 
         final Match match = matches.get(position);
         holder.local.setText(match.getLocal());
         holder.visitante.setText(match.getVisitante());
-        holder.hora.setText(match.getHora().isEmpty()
-                ? "EN VIVO" : match.getHora());
+        EcuTime.Info info = EcuTime.clasificar(match.getKickoffIso(), System.currentTimeMillis());
+        if (info.estado == EcuTime.Estado.EN_VIVO) {
+            holder.hora.setText("● EN VIVO " + info.minuto + "'");
+            holder.hora.setTextColor(android.graphics.Color.parseColor("#FF3D3D"));
+        } else if (info.estado == EcuTime.Estado.PROXIMO && info.cuenta != null) {
+            holder.hora.setText(info.cuenta);
+            holder.hora.setTextColor(android.graphics.Color.parseColor("#E8ECF4"));
+        } else {
+            holder.hora.setText(match.getHora().isEmpty() ? "--:--" : match.getHora() + " ECU");
+            holder.hora.setTextColor(android.graphics.Color.parseColor("#E8ECF4"));
+        }
         String liga = match.getLiga() == null ? "" : match.getLiga().trim();
         if (liga.isEmpty()) {
             liga = match.getPais() == null ? "OTROS" : match.getPais();

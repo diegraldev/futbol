@@ -82,6 +82,82 @@ public final class StreamResolver {
         return resolveHtml(html, matchPageUrl);
     }
 
+    /**
+     * FLUJO REAL verificado (30-nov-2026):
+     * 1) GET /match/<slug> → extraer data-source IDs (excluye server-1 = DRM).
+     * 2) GET /api/direct-playback.php?type=event&slug=<slug>&source=<id>
+     *    → JSON {success, url} donde url es librefutboltv.sx/eventos.html?r=<base64>
+     * 3) decodificar base64 → URL del proveedor (streamtp99a.sbs / la18hd.su / streamxhd1).
+     * 4) GET proveedor → regex del .m3u8 final.
+     * Devuelve la PRIMERA fuente que dé un manifiesto válido, o null.
+     */
+    public static Result resolveForMatch(String slug) {
+        if (slug == null || slug.isEmpty()) return null;
+        String page = "https://futbol-libre.app/match/" + slug;
+        try {
+            String html = Http.get().get(page, null);
+            if (html == null) return null;
+            Matcher sm = Pattern.compile(
+                    "data-source=\\\"(\\d+)\\\"[^>]*data-provider=\\\"([^\\\"]+)\\\"")
+                    .matcher(html);
+            List<String> ids = new ArrayList<>();
+            while (sm.find()) {
+                if (!"server-1".equals(sm.group(2))) ids.add(sm.group(1));
+            }
+            Log.d(TAG, "Fuentes para " + slug + ": " + ids.size());
+
+            for (String id : ids) {
+                try {
+                    String apiUrl = "https://futbol-libre.app/api/direct-playback.php"
+                            + "?type=event&slug=" + encode(slug) + "&source=" + encode(id);
+                    String body = Http.get().get(apiUrl, page);
+                    Log.d(TAG, "API " + id + " -> " + (body == null ? "null" : body.substring(0, Math.min(120, body.length()))));
+                    if (body == null || !body.contains("\"success\":true")) continue;
+                    Matcher um = Pattern.compile("\\\"url\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"").matcher(body);
+                    if (!um.find()) continue;
+                    String iframe = um.group(1).replace("\\/", "/").replace("&amp;", "&");
+                    String provider = decodeB64Param(iframe);
+                    if (provider == null) provider = iframe;
+                    Log.d(TAG, "Proveedor: " + provider);
+
+                    String phtml = Http.get().get(provider, "https://futbol-libre.app/");
+                    if (phtml == null) continue;
+                    Matcher mm = M3U8.matcher(phtml);
+                    if (mm.find()) {
+                        String m3u8 = decodeEntities(mm.group());
+                        Log.d(TAG, "M3U8 final: " + m3u8);
+                        return new Result(m3u8, "https://futbol-libre.app/");
+                    }
+                } catch (Exception e) {
+                    Log.w(TAG, "Fuente " + id + " falló: " + e.getMessage());
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "resolveForMatch falló: " + e.getMessage());
+        }
+        return null;
+    }
+
+    private static String decodeB64Param(String url) {
+        try {
+            int r = url.indexOf("?r=");
+            if (r < 0) return null;
+            String val = url.substring(r + 3);
+            int amp = val.indexOf('&');
+            if (amp > 0) val = val.substring(0, amp);
+            byte[] bytes = Base64.decode(val, Base64.DEFAULT);
+            String decoded = new String(bytes, "UTF-8");
+            return decoded.startsWith("http") ? decoded : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String encode(String s) {
+        try { return java.net.URLEncoder.encode(s, "UTF-8"); }
+        catch (Exception e) { return s; }
+    }
+
     /** Resolve streams from already-downloaded HTML. */
     public static List<Result> resolveHtml(String html, String pageUrl) {
         Set<String> found = new LinkedHashSet<>();
