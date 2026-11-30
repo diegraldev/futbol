@@ -24,8 +24,8 @@
 
         <ImageView
             android:id="@+id/imageLiga"
-            android:layout_width="14dp"
-            android:layout_height="14dp"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
             android:layout_marginEnd="6dp"
             android:contentDescription="@string/filtro_liga"
             android:importantForAccessibility="no" />

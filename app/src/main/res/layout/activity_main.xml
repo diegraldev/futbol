@@ -178,49 +178,42 @@
             <TextView
                 android:id="@+id/chipChampions"
                 style="@style/TvChip"
-                android:drawableStart="@drawable/ic_league_champions"
                 android:drawablePadding="6dp"
                 android:text="@string/chip_champions" />
 
             <TextView
                 android:id="@+id/chipPremier"
                 style="@style/TvChip"
-                android:drawableStart="@drawable/ic_league_premier"
                 android:drawablePadding="6dp"
                 android:text="@string/chip_premier" />
 
             <TextView
                 android:id="@+id/chipLaliga"
                 style="@style/TvChip"
-                android:drawableStart="@drawable/ic_league_laliga"
                 android:drawablePadding="6dp"
                 android:text="@string/chip_laliga" />
 
             <TextView
                 android:id="@+id/chipSerieA"
                 style="@style/TvChip"
-                android:drawableStart="@drawable/ic_league_seriea"
                 android:drawablePadding="6dp"
                 android:text="@string/chip_seriea" />
 
             <TextView
                 android:id="@+id/chipBundesliga"
                 style="@style/TvChip"
-                android:drawableStart="@drawable/ic_league_bundesliga"
                 android:drawablePadding="6dp"
                 android:text="@string/chip_bundesliga" />
 
             <TextView
                 android:id="@+id/chipLigue1"
                 style="@style/TvChip"
-                android:drawableStart="@drawable/ic_league_ligue1"
                 android:drawablePadding="6dp"
                 android:text="@string/chip_ligue1" />
 
             <TextView
                 android:id="@+id/chipSudamerica"
                 style="@style/TvChip"
-                android:drawableStart="@drawable/ic_league_sudamerica"
                 android:drawablePadding="6dp"
                 android:text="@string/chip_sudamerica" />
 

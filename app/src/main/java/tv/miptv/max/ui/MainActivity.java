@@ -192,6 +192,33 @@ public class MainActivity extends AppCompatActivity
         addChip(R.id.chipLigue1, "LIGUE1");
         addChip(R.id.chipSudamerica, "SUDAMERICA");
         addChip(R.id.chipOtros, "OTROS");
+        applyRealChipLogos();
+    }
+
+    /**
+     * Los chips llevan el emblema REAL de cada competición (pack ESPN incluido
+     * en {@code res/drawable-nodpi/}). Se asigna aquí y no en XML porque los
+     * {@code drawableStart} de un TextView usan el tamaño intrínseco del PNG y
+     * hay que escalarlo a 20 dp.
+     */
+    private void applyRealChipLogos() {
+        setChipLogo(R.id.chipChampions, "Champions League");
+        setChipLogo(R.id.chipPremier, "Premier League");
+        setChipLogo(R.id.chipLaliga, "LaLiga");
+        setChipLogo(R.id.chipSerieA, "Serie A");
+        setChipLogo(R.id.chipBundesliga, "Bundesliga");
+        setChipLogo(R.id.chipLigue1, "Ligue 1");
+        setChipLogo(R.id.chipSudamerica, "Libertadores");
+    }
+
+    private void setChipLogo(int viewId, String leagueName) {
+        TextView chip = findViewById(viewId);
+        if (chip == null) return;
+        android.graphics.drawable.Drawable logo =
+                LeagueLogos.chipDrawable(this, LeagueLogos.res(leagueName), 20);
+        if (logo != null) {
+            chip.setCompoundDrawablesRelativeWithIntrinsicBounds(logo, null, null, null);
+        }
     }
 
     private void addChip(int viewId, final String value) {

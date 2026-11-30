@@ -140,28 +140,11 @@ public class MatchAdapter extends RecyclerView.Adapter<MatchAdapter.ViewHolder> 
     }
 
     /**
-     * Emblema vectorial de la competición (14 dp en la cabecera de la card).
-     * Se resuelve con la misma categoría que los chips de filtro.
+     * Emblema REAL de la competición (14 dp en la cabecera de la card): PNG del
+     * pack ESPN incluido en la app, no un icono procedural.
      */
     static int leagueIconRes(String liga) {
-        switch (AgendaScraper.normalizeLeagueCategory(liga)) {
-            case "CHAMPIONS":
-                return R.drawable.ic_league_champions;
-            case "PREMIER":
-                return R.drawable.ic_league_premier;
-            case "LALIGA":
-                return R.drawable.ic_league_laliga;
-            case "SERIEA":
-                return R.drawable.ic_league_seriea;
-            case "BUNDESLIGA":
-                return R.drawable.ic_league_bundesliga;
-            case "LIGUE1":
-                return R.drawable.ic_league_ligue1;
-            case "SUDAMERICA":
-                return R.drawable.ic_league_sudamerica;
-            default:
-                return R.drawable.ic_league_otros;
-        }
+        return LeagueLogos.res(liga);
     }
 
     /** Nombre de liga legible para la cabecera de la card. */

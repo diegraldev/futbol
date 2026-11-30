@@ -360,6 +360,13 @@ public final class AgendaScraper {
         // con data-source-instant. Extraemos también este patrón antes del genérico.
         parseFutbolLibreApp(html, baseUrl, result);
 
+        // Si la página es la agenda de futbol-libre.app ya tenemos las tarjetas
+        // reales (con fuentes y hora). El parser genérico solo aportaba ruido:
+        // enlaces "#source=" tomados por partidos y filas FT.
+        if (!result.isEmpty()) {
+            return filterFootball(result);
+        }
+
         Matcher m = LINK_TIME.matcher(html);
         while (m.find()) {
             String href = m.group(1);
@@ -367,6 +374,14 @@ public final class AgendaScraper {
             String anchorText = clean(m.group(3));
 
             if (href == null || anchorText.isEmpty()) {
+                continue;
+            }
+            // Los botones de fuente (/match/slug#source=123) no son partidos.
+            if (href.contains("#source=")) {
+                continue;
+            }
+            // Las filas de la agenda empiezan por la hora ("19:30 Liga: A – B").
+            if (anchorText.matches("^\\d{1,2}:\\d{2}.*")) {
                 continue;
             }
             String absolute = resolve(baseUrl, href);
@@ -443,9 +458,11 @@ public final class AgendaScraper {
 
             String title = clean(c.group(2));           // "Super Lig: Fenerbahçe vs BB Erzurumspor"
             String href = c.group(3);
-            int colon = title.indexOf(':');
+            // Separador "competición: equipos" es ": " (dos puntos + espacio):
+            // cortar por el primer ':' rompía con títulos que empiezan por hora.
+            int colon = title.indexOf(": ");
             String liga = colon > 0 ? title.substring(0, colon).trim() : "Fútbol";
-            String teamsText = colon > 0 ? title.substring(colon + 1).trim() : title;
+            String teamsText = colon > 0 ? title.substring(colon + 2).trim() : title;
             // Mi Fútbol TV solo muestra fútbol: NBA/NHL/NFL/FIBA/béisbol/pádel fuera.
             if (NON_FOOTBALL.matcher(liga).find()) continue;
             String[] teams = splitTeams(teamsText);
