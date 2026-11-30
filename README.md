@@ -20,7 +20,12 @@ Una app Java puro (sin Kotlin, sin Compose) que corre **dentro del stick** y:
 - [x] M3U curado de 12 canales premium (`m3u/sports-core.m3u`)
 - [x] M3U puente para TiviMate → resolver local (`m3u/tivimate-dlhd.m3u`)
 - [x] Scripts de instalación y verificación (`scripts/`)
-- [ ] App Java compilada (en curso)
+- [x] App Java compilada y firmada (`apk/miptv-max-release.apk`, 5.2 MB)
+- [x] Fuentes de scraping actualizadas a las vivas el 30-nov-2026:
+  `futbol-libre.app` (agenda real + API de playback), `rojadirecta.st`,
+  `tvrojadirecta.info`, `pirlotv.la`, `alangulotv.cx`. Las antiguas
+  (`pelotalibres.net`, `futbollibre.kim`, `futbol-libres.su`, `futbollibrex.net`)
+  están incautadas/muertas y se descartaron.
 - [ ] Instalación en TV (mañana, cuando ADB responda)
 
 ## Stack completo (lo que se mete en la TV)

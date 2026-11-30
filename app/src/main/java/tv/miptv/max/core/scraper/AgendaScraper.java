@@ -24,13 +24,45 @@ public final class AgendaScraper {
 
     private static final String TAG = "AgendaScraper";
 
-    /** Ordered list of sources. The user can reorder/disable them from settings. */
+    /**
+     * Fuentes verificadas vivas el 30-nov-2026 (curl + foros).
+     * Las antiguas (pelotalibres.net, futbollibre.kim, futbol-libres.su,
+     * futbollibrex.net) fueron incautadas o murieron: se descartan.
+     * #1 futbol-libre.app es la única con agenda real server-side + API de playback.
+     */
     public static final String[] DEFAULT_SOURCES = {
-            "https://pelotalibres.net/",
-            "https://futbollibre.kim/",
-            "https://futbol-libres.su/agenda/",
-            "https://futbollibrex.net/"
+            "https://futbol-libre.app/futbollibre",
+            "https://futbol-libre.app/agenda",
+            "https://rojadirecta.st/",
+            "https://tvrojadirecta.info/",
+            "https://pirlotv.la/home.php",
+            "https://alangulotv.cx/"
     };
+
+    /** API de playback de futbol-libre.app: slug -> URL real del embed. */
+    private static final String FL_PLAYBACK =
+            "https://futbol-libre.app/api/direct-playback.php?type=channel&slug=%s&server=4";
+
+    /**
+     * Resuelve el stream definitivo para un partido usando la API de Fútbol Libre.
+     * Devuelve la URL del embed, o null si la fuente no responde.
+     */
+    public static String resolvePlaybackUrl(String slug) {
+        if (slug == null || slug.trim().isEmpty()) return null;
+        try {
+            String json = Http.get().get(String.format(FL_PLAYBACK, slug.trim()),
+                    "https://futbol-libre.app/futbollibre");
+            if (json == null || json.isEmpty()) return null;
+            // {"success":true,"kind":"iframe","url":"https://..."}
+            Matcher u = Pattern.compile("\"url\"\\s*:\\s*\"([^\"]+)\"").matcher(json);
+            if (u.find()) {
+                return u.group(1).replace("\\/", "/");
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Playback API falló para " + slug + ": " + e.getMessage());
+        }
+        return null;
+    }
 
     private static final Pattern LINK_TIME = Pattern.compile(
             "<a\\b[^>]*href=['\"]([^'\"]+)['\"][^>]*>\\s*"
@@ -92,6 +124,10 @@ public final class AgendaScraper {
         if (html == null || html.isEmpty()) {
             return result;
         }
+        // Formato futbol-libre.app: <time datetime="2026-11-30T...Z"> dentro de tarjetas
+        // con data-source-instant. Extraemos también este patrón antes del genérico.
+        parseFutbolLibreApp(html, baseUrl, result);
+
         Matcher m = LINK_TIME.matcher(html);
         while (m.find()) {
             String href = m.group(1);
@@ -123,6 +159,36 @@ public final class AgendaScraper {
             result.add(match);
         }
         return result;
+    }
+
+    /** Parse specifically the card layout used by futbol-libre.app / agenda18. */
+    private static void parseFutbolLibreApp(String html, String baseUrl, List<Match> result) {
+        // Cada partido: <time datetime="...">Hora</time> ... <a ...>Local - Visitante</a>
+        Pattern card = Pattern.compile(
+                "<time\\b[^>]*datetime=['\"]([^'\"]+)['\"][^>]*>(.*?)</time>"
+                        + "([\\s\\S]{0,2500}?)"
+                        + "<a\\b[^>]*href=['\"]([^'\"]+)['\"][^>]*>(.*?)</a>",
+                Pattern.CASE_INSENSITIVE);
+        Matcher c = card.matcher(html);
+        while (c.find()) {
+            String datetime = c.group(1);
+            String href = c.group(4);
+            String anchor = clean(c.group(5));
+            String[] teams = splitTeams(anchor);
+            if (teams == null) continue;
+            String absolute = resolve(baseUrl, href);
+            if (absolute == null) continue;
+            Match match = new Match();
+            match.setId(Integer.toHexString(absolute.hashCode()));
+            match.setLocal(teams[0]);
+            match.setVisitante(teams[1]);
+            match.setHora(formatTime(datetime));
+            match.setLiga(guessLeague(html, c.start(), anchor));
+            match.setPais("Español");
+            match.setUrl(absolute);
+            match.addLink(absolute);
+            result.add(match);
+        }
     }
 
     private static boolean isCandidateLink(String url) {
