@@ -7,9 +7,22 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -18,16 +31,17 @@ import tv.miptv.max.core.net.Http;
 /**
  * Resolves the real .m3u8 stream hidden behind a match page.
  *
- * <p>The algorithm, in order:</p>
+ * <p>Flujo real verificado (30-nov-2026, docs/SOURCES_DEEP_RESEARCH.md):</p>
  * <ol>
- *   <li>GET the match page HTML.</li>
- *   <li>Collect every iframe URL and every inline &lt;script&gt; block.</li>
- *   <li>Mine those texts (and the HTML itself) for .m3u8 URLs, base64 blobs,
- *       iframe sources and React / Next.js RSC push payloads, recursively up
- *       to depth 3.</li>
- *   <li>Decode base64 blobs (including double base64), unescape RSC strings,
- *       resolve relative URLs against the page URL, and keep anything that
- *       looks like an HLS manifest or segment.</li>
+ *   <li>GET {@code /match/<slug>} y extraer {@code data-source} / {@code data-provider}.
+ *       Ya NO se descarta {@code server-1}: es {@code tvf90.com} (HLS en texto plano
+ *       tras un salto de iframe {@code 1.php -> /5.php}).</li>
+ *   <li>GET {@code /api/direct-playback.php?type=event&slug=<slug>&source=<id>}
+ *       → JSON con {@code url} = embed del proveedor ({@code ?r=<base64>}).</li>
+ *   <li>Decodificar base64 → URL del proveedor.</li>
+ *   <li>GET proveedor (UA Googlebot para {@code la18hd.su}) → extraer el .m3u8.</li>
+ *   <li>Clasificar con {@link Http#probeM3u8Quality(String, String)} y ordenar:
+ *       señales vivas primero, placeholders estáticos después.</li>
  * </ol>
  */
 public final class StreamResolver {
@@ -36,6 +50,24 @@ public final class StreamResolver {
 
     private static final int MAX_DEPTH = 3;
     private static final int MAX_TEXT_LENGTH = 400000;
+
+    private static final String FL_BASE = "https://futbol-libre.app";
+    private static final String FL_REFERER = "https://futbol-libre.app/";
+
+    /**
+     * {@code la18hd.su} responde 403 al UA de navegador y 200 con el manifiesto
+     * cuando se presenta como Googlebot (§2.6 del informe).
+     */
+    static final String GOOGLEBOT_UA =
+            "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)";
+
+    private static final String PROVIDER_STREAMTP = "https://streamtp99a.sbs/global1.php?stream=";
+    private static final String PROVIDER_TVF90 = "https://tvf90.com/1.php?stream=";
+    private static final String PROVIDER_LA18 = "https://la18hd.su/vivo/canales.php?stream=";
+
+    // Resolución en paralelo de las fuentes de un partido.
+    private static final int MAX_PARALLEL = 4;
+    private static final long SOURCE_TIMEOUT_MS = 22000L;
 
     public static final Pattern M3U8 = Pattern.compile(
             "(?:https?:)?//[^\\s\"'<>\\\\]+?\\.m3u8[^\\s\"'<>\\\\]*");
@@ -54,20 +86,87 @@ public final class StreamResolver {
     public static final Pattern RSC_PUSH = Pattern.compile(
             "self\\.__next_f\\.push\\(\\[1,\\s*\"((?:[^\"\\\\]|\\\\.)*)\"\\)");
 
+    /** Botón de fuente en la página del partido. */
+    private static final Pattern SOURCE_TAG = Pattern.compile(
+            "data-source=[\"'](\\d+)[\"'][^>]*data-provider=[\"']([^\"']+)[\"']",
+            Pattern.CASE_INSENSITIVE);
+
+    /** Nombre visible del canal dentro del botón de fuente. */
+    private static final Pattern SMALL_TAG = Pattern.compile(
+            "<small[^>]*>([\\s\\S]{0,80}?)</small>", Pattern.CASE_INSENSITIVE);
+
+    /** Nombre del canal en la píldora de la página del partido. */
+    private static final Pattern CHANNEL_SPAN = Pattern.compile(
+            "<span[^>]*class=[\"'][^\"']*source-channel[^\"']*[\"'][^>]*>([\\s\\S]{0,60}?)</span>",
+            Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern TITLE_ATTR = Pattern.compile(
+            "title=[\"']([^\"']{1,80})[\"']", Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern URL_FIELD = Pattern.compile("\"url\"\\s*:\\s*\"([^\"]+)\"");
+
+    private static final Pattern GENERIC_LABEL =
+            Pattern.compile("(?i)^fuente(\\s*\\d+)?$|^server.*$");
+
+    private static final Pattern AT_OB = Pattern.compile(
+            "atob\\s*\\(\\s*['\"]([A-Za-z0-9+/=\\s]{16,})['\"]\\s*\\)");
+
+    /** {@code var k=KiEDA()+WtjBt();} — la clave es la SUMA de funciones (§2.4). */
+    private static final Pattern K_EXPR = Pattern.compile(
+            "\\b(?:var|let|const)\\s+k\\s*=\\s*([^;]{1,200}?);");
+
+    /** {@code var k=78060;} — variante con literal. */
+    private static final Pattern K_LITERAL = Pattern.compile(
+            "\\b(?:var|let|const)\\s+k\\s*=\\s*(\\d{1,9})\\s*;");
+
+    /** {@code lE=[[0,"bkF953886ZV"],[1,"bmg953898Ow"], ...]} */
+    private static final Pattern B64_PAIR = Pattern.compile(
+            "\\[\\s*(\\d+)\\s*,\\s*[\"']([A-Za-z0-9+/=]{8,})[\"']\\s*\\]");
+
+    /** {@code function KiEDA(){return 78060;}} */
+    private static final Pattern FN_RETURN = Pattern.compile(
+            "function\\s+([A-Za-z_$][\\w$]*)\\s*\\(\\s*\\)\\s*\\{\\s*return\\s+(\\d{1,9})\\s*;?\\s*\\}");
+
+    private static final Pattern IDENT_CALL = Pattern.compile("([A-Za-z_$][\\w$]*)\\s*\\(\\s*\\)");
+
+    private static final Pattern DIGIT_BLOB = Pattern.compile(
+            "\\d{1,3}(?:\\D{1,3}\\d{1,3}){20,}");
+
+    private static final Pattern DIGITS = Pattern.compile("\\d+");
+
+    private static final Pattern HTML_TAG = Pattern.compile("<[^>]*>");
+    private static final Pattern WS = Pattern.compile("\\s+");
+
     private static final Pattern TS_URL = Pattern.compile(
             "(?:https?:)?//[^\\s\"'<>\\\\]+?\\.ts[^\\s\"'<>\\\\]*");
 
     private StreamResolver() {
     }
 
-    /** A resolved playable URL plus the Referer needed to play it. */
+    /** Una URL reproducible, el Referer necesario, su etiqueta y su calidad. */
     public static final class Result {
         public final String url;
         public final String referer;
+        public final String label;
+        /** true si {@link #quality} > 0 (compatibilidad con el resto de la app). */
+        public final boolean verified;
+        /** 0 = muerto/inválido, 1 = estático/placeholder, 2 = señal viva. */
+        public final int quality;
 
         public Result(String url, String referer) {
+            this(url, referer, "Fuente", false, 0);
+        }
+
+        public Result(String url, String referer, String label, boolean verified) {
+            this(url, referer, label, verified, verified ? 2 : 0);
+        }
+
+        public Result(String url, String referer, String label, boolean verified, int quality) {
             this.url = url;
             this.referer = referer;
+            this.label = label == null || label.isEmpty() ? "Fuente" : label;
+            this.verified = verified;
+            this.quality = quality;
         }
 
         @Override
@@ -76,6 +175,22 @@ public final class StreamResolver {
         }
     }
 
+    private static final class SourceRef {
+        final String id;
+        final String provider;
+        final String label;
+
+        SourceRef(String id, String provider, String label) {
+            this.id = id;
+            this.provider = provider;
+            this.label = label;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // API pública
+    // ------------------------------------------------------------------
+
     /** Resolve streams from a match page URL (uses the page itself as Referer). */
     public static List<Result> resolve(String matchPageUrl) throws IOException {
         String html = Http.get().get(matchPageUrl, null);
@@ -83,79 +198,177 @@ public final class StreamResolver {
     }
 
     /**
-     * FLUJO REAL verificado (30-nov-2026):
-     * 1) GET /match/<slug> → extraer data-source IDs (excluye server-1 = DRM).
-     * 2) GET /api/direct-playback.php?type=event&slug=<slug>&source=<id>
-     *    → JSON {success, url} donde url es librefutboltv.sx/eventos.html?r=<base64>
-     * 3) decodificar base64 → URL del proveedor (streamtp99a.sbs / la18hd.su / streamxhd1).
-     * 4) GET proveedor → regex del .m3u8 final.
-     * Devuelve la PRIMERA fuente que dé un manifiesto válido, o null.
+     * Resuelve TODAS las fuentes de un partido en paralelo (máx. 4 hilos) y
+     * devuelve los manifiestos ordenados: verificados primero, conservando el
+     * orden de las fuentes y sin URLs repetidas.
      */
-    public static Result resolveForMatch(String slug) {
-        if (slug == null || slug.isEmpty()) return null;
-        String page = "https://futbol-libre.app/match/" + slug;
+    public static List<Result> resolveAllForMatch(String matchUrlOrSlug) {
+        List<Result> results = new ArrayList<>();
+        String slug = extractSlug(matchUrlOrSlug);
+        if (slug.isEmpty()) {
+            return results;
+        }
+        String page = FL_BASE + "/match/" + slug;
+
+        String html;
         try {
-            String html = Http.get().get(page, null);
-            if (html == null) return null;
-            Matcher sm = Pattern.compile(
-                    "data-source=\\\"(\\d+)\\\"[^>]*data-provider=\\\"([^\\\"]+)\\\"")
-                    .matcher(html);
-            List<String> ids = new ArrayList<>();
-            while (sm.find()) {
-                if (!"server-1".equals(sm.group(2))) ids.add(sm.group(1));
-            }
-            Log.d(TAG, "Fuentes para " + slug + ": " + ids.size());
+            html = Http.get().get(page, null);
+        } catch (Exception e) {
+            Log.w(TAG, "No se pudo abrir el partido " + slug + ": " + e.getMessage());
+            return results;
+        }
+        if (html == null || html.isEmpty()) {
+            return results;
+        }
 
-            for (String id : ids) {
-                try {
-                    String apiUrl = "https://futbol-libre.app/api/direct-playback.php"
-                            + "?type=event&slug=" + encode(slug) + "&source=" + encode(id);
-                    String body = Http.get().get(apiUrl, page);
-                    Log.d(TAG, "API " + id + " -> " + (body == null ? "null" : body.substring(0, Math.min(120, body.length()))));
-                    if (body == null || !body.contains("\"success\":true")) continue;
-                    Matcher um = Pattern.compile("\\\"url\\\"\\s*:\\s*\\\"([^\\\"]+)\\\"").matcher(body);
-                    if (!um.find()) continue;
-                    String iframe = um.group(1).replace("\\/", "/").replace("&amp;", "&");
-                    String provider = decodeB64Param(iframe);
-                    if (provider == null) provider = iframe;
-                    Log.d(TAG, "Proveedor: " + provider);
+        List<SourceRef> sources = parseSources(html);
+        Log.d(TAG, "Fuentes para " + slug + ": " + sources.size());
+        if (sources.isEmpty()) {
+            return results;
+        }
 
-                    String phtml = Http.get().get(provider, "https://futbol-libre.app/");
-                    if (phtml == null) continue;
-                    Matcher mm = M3U8.matcher(phtml);
-                    if (mm.find()) {
-                        String m3u8 = decodeEntities(mm.group());
-                        Log.d(TAG, "M3U8 final: " + m3u8);
-                        return new Result(m3u8, "https://futbol-libre.app/");
+        final String matchSlug = slug;
+        final String refererPage = page;
+        int threads = Math.max(1, Math.min(MAX_PARALLEL, sources.size()));
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        try {
+            List<Future<List<Result>>> futures = new ArrayList<>(sources.size());
+            for (final SourceRef ref : sources) {
+                futures.add(pool.submit(new Callable<List<Result>>() {
+                    @Override
+                    public List<Result> call() {
+                        return resolveSource(matchSlug, refererPage, ref);
                     }
-                } catch (Exception e) {
-                    Log.w(TAG, "Fuente " + id + " falló: " + e.getMessage());
+                }));
+            }
+
+            long deadline = System.currentTimeMillis() + SOURCE_TIMEOUT_MS;
+            for (Future<List<Result>> future : futures) {
+                long remaining = deadline - System.currentTimeMillis();
+                if (remaining <= 0) {
+                    future.cancel(true);
+                    continue;
+                }
+                try {
+                    List<Result> partial = future.get(remaining, TimeUnit.MILLISECONDS);
+                    if (partial != null) results.addAll(partial);
+                } catch (TimeoutException e) {
+                    future.cancel(true);
+                    Log.w(TAG, "Fuente de " + slug + " sin respuesta a tiempo");
+                } catch (InterruptedException e) {
+                    future.cancel(true);
+                    Thread.currentThread().interrupt();
+                    break;
+                } catch (ExecutionException e) {
+                    Log.w(TAG, "Fuente de " + slug + " falló: " + e.getMessage());
                 }
             }
-        } catch (Exception e) {
-            Log.w(TAG, "resolveForMatch falló: " + e.getMessage());
+        } finally {
+            pool.shutdownNow();
         }
-        return null;
+        return orderResults(results);
     }
 
-    private static String decodeB64Param(String url) {
-        try {
-            int r = url.indexOf("?r=");
-            if (r < 0) return null;
-            String val = url.substring(r + 3);
-            int amp = val.indexOf('&');
-            if (amp > 0) val = val.substring(0, amp);
-            byte[] bytes = Base64.decode(val, Base64.DEFAULT);
-            String decoded = new String(bytes, "UTF-8");
-            return decoded.startsWith("http") ? decoded : null;
-        } catch (Exception e) {
-            return null;
-        }
+    /** Compatibilidad: primera fuente resuelta (verificada si existe). */
+    public static Result resolveForMatch(String slug) {
+        List<Result> all = resolveAllForMatch(slug);
+        return all.isEmpty() ? null : all.get(0);
     }
 
-    private static String encode(String s) {
-        try { return java.net.URLEncoder.encode(s, "UTF-8"); }
-        catch (Exception e) { return s; }
+    /**
+     * Resuelve un canal 24/7 probando, por orden: la URL explícita del canal, el
+     * proveedor rápido {@code streamtp99a.sbs}, {@code tvf90.com} (server-1, el
+     * que más canales ofrece) y {@code la18hd.su} con UA de Googlebot. Si todos
+     * fallan, cae a la API de canales de futbol-libre.app (server 1/3/4).
+     * Devuelve los manifiestos ordenados por calidad.
+     */
+    public static List<Result> resolveChannel(String channelSlug, String providerUrl) {
+        List<Result> results = new ArrayList<>();
+        String slug = channelSlug == null ? "" : channelSlug.trim();
+        String explicit = providerUrl == null ? "" : providerUrl.trim();
+        if (slug.isEmpty() && explicit.isEmpty()) {
+            return results;
+        }
+
+        // Si ya nos dan un manifiesto directo, no hay nada que scrapear.
+        if (isManifest(explicit)) {
+            int quality = Http.get().probeM3u8Quality(explicit, FL_REFERER);
+            results.add(new Result(explicit, FL_REFERER, deriveLabel("", explicit),
+                    quality > 0, quality));
+            return results;
+        }
+
+        Set<String> candidates = new LinkedHashSet<>();
+        if (!explicit.isEmpty()) {
+            candidates.add(explicit);
+        }
+        if (!slug.isEmpty()) {
+            candidates.add(PROVIDER_STREAMTP + encode(providerSlug(slug, PROVIDER_STREAMTP)));
+            candidates.add(PROVIDER_TVF90 + encode(providerSlug(slug, PROVIDER_TVF90)));
+            candidates.add(PROVIDER_LA18 + encode(providerSlug(slug, PROVIDER_LA18)));
+        }
+
+        for (String provider : candidates) {
+            List<Result> partial = probeProvider(provider, deriveLabel("", provider));
+            results.addAll(partial);
+            // Señal viva encontrada: no seguimos gastando red.
+            if (bestQuality(partial) >= 2) {
+                return orderResults(results);
+            }
+        }
+
+        // Último recurso: la API de canales, que entrega un embed (?r=<base64>).
+        if (!slug.isEmpty()) {
+            int[] servers = {1, 3, 4}; // orden de disponibilidad medido (§3.1)
+            for (int server : servers) {
+                String embed = resolveChannelEmbed(slug, server);
+                if (embed == null) {
+                    continue;
+                }
+                List<Result> partial = probeProvider(embed, deriveLabel("", embed));
+                results.addAll(partial);
+                if (bestQuality(partial) >= 2) {
+                    break;
+                }
+            }
+        }
+        return orderResults(results);
+    }
+
+    private static int bestQuality(List<Result> results) {
+        int best = 0;
+        if (results == null) return best;
+        for (Result r : results) {
+            if (r != null && r.quality > best) best = r.quality;
+        }
+        return best;
+    }
+
+    /**
+     * Alias de slug por proveedor (§3.1): solo {@code espn}, {@code espn2},
+     * {@code espn3} y {@code espn4} divergen; el resto son idénticos.
+     * Un slug equivocado reproduce el feed regional equivocado ("wrong channel").
+     */
+    private static String providerSlug(String channelSlug, String providerUrl) {
+        String s = channelSlug == null ? "" : channelSlug.trim().toLowerCase(Locale.US);
+        boolean tvf90 = providerUrl != null && providerUrl.contains("tvf90");
+        if (tvf90) {
+            if (s.equals("espn")) return "espn_usa";
+            if (s.equals("espn2")) return "espn2_usa";
+            if (s.equals("espn3")) return "espn3mx";
+            if (s.equals("espn4")) return "espn4mx";
+            if (s.equals("m_laliga") || s.equals("movistar-laliga")) return "movistar";
+            if (s.equals("fox2ar")) return "foxsports2_usa";
+            return s;
+        }
+        if (providerUrl != null && providerUrl.contains("la18hd")) {
+            if (s.equals("espn")) return "espn_usa";
+            if (s.equals("espn2")) return "espn2";
+            if (s.equals("espn3")) return "espn3";
+            if (s.equals("espn4")) return "espn4mx";
+            return s;
+        }
+        return s; // streamtp99a: usa el slug tal cual
     }
 
     /** Resolve streams from already-downloaded HTML. */
@@ -206,6 +419,676 @@ public final class StreamResolver {
 
         return toResults(found, pageUrl);
     }
+
+    // ------------------------------------------------------------------
+    // Resolución de fuentes de un partido
+    // ------------------------------------------------------------------
+
+    private static List<SourceRef> parseSources(String html) {
+        List<SourceRef> sources = new ArrayList<>();
+        Matcher sm = SOURCE_TAG.matcher(html);
+        int index = 0;
+        while (sm.find()) {
+            index++;
+            String id = sm.group(1);
+            String provider = sm.group(2);
+            // server-1 ya NO se descarta: hoy es tvf90.com y sirve HLS real.
+            // El filtro DRM se aplica más tarde, sobre la URL resuelta (/drm/).
+            // La ventana de la etiqueta empieza tras el '>' que cierra la etiqueta
+            // de apertura, para no capturar atributos como aria-label.
+            int tagEnd = html.indexOf('>', sm.end());
+            int from = sm.end();
+            if (tagEnd >= 0 && tagEnd - sm.end() < 200) {
+                from = tagEnd + 1;
+            }
+            String label = extractLabel(html, sm.start(), from);
+            if (label.isEmpty()) {
+                label = "Fuente " + index;
+            }
+            sources.add(new SourceRef(id, provider == null ? "" : provider, label));
+        }
+        return sources;
+    }
+
+    /**
+     * Etiqueta visible del botón de fuente. Orden: {@code <small>} (tarjetas de
+     * la agenda), {@code source-channel} (píldoras del partido), atributo
+     * {@code title} ("Fuente 1 · Disney13") y, por último, el texto suelto.
+     */
+    private static String extractLabel(String html, int tagStart, int contentStart) {
+        if (html == null || contentStart < 0 || contentStart > html.length()) {
+            return "";
+        }
+        int end = Math.min(html.length(), contentStart + 600);
+        int next = html.indexOf("data-source=", contentStart);
+        if (next > contentStart && next < end) {
+            end = next;
+        }
+        String head = html.substring(Math.max(0, tagStart), contentStart);
+        String body = html.substring(contentStart, end);
+
+        Matcher small = SMALL_TAG.matcher(body);
+        if (small.find()) {
+            String value = cleanLabel(small.group(1));
+            if (!value.isEmpty() && !GENERIC_LABEL.matcher(value).matches()) {
+                return value;
+            }
+        }
+
+        Matcher channel = CHANNEL_SPAN.matcher(body);
+        if (channel.find()) {
+            String value = cleanLabel(channel.group(1));
+            if (!value.isEmpty() && !GENERIC_LABEL.matcher(value).matches()) {
+                return value;
+            }
+        }
+
+        Matcher title = TITLE_ATTR.matcher(head);
+        if (title.find()) {
+            String value = cleanLabel(title.group(1));
+            int dot = value.indexOf('·');
+            if (dot >= 0) {
+                value = value.substring(dot + 1).trim();
+            }
+            if (!value.isEmpty() && !GENERIC_LABEL.matcher(value).matches()) {
+                return value;
+            }
+        }
+
+        int close = body.indexOf("</");
+        String plain = close > 0 ? body.substring(0, close) : body;
+        return cleanLabel(plain);
+    }
+
+    private static List<Result> resolveSource(String slug, String page, SourceRef ref) {
+        List<Result> out = new ArrayList<>();
+        try {
+            String apiUrl = FL_BASE + "/api/direct-playback.php?type=event&slug="
+                    + encode(slug) + "&source=" + encode(ref.id);
+            String body = Http.get().getJson(apiUrl, page);
+            Log.d(TAG, "API " + ref.id + " -> "
+                    + (body == null ? "null" : body.substring(0, Math.min(120, body.length()))));
+            if (body == null || !body.contains("\"success\":true")) {
+                return out;
+            }
+            Matcher um = URL_FIELD.matcher(body);
+            if (!um.find()) {
+                return out;
+            }
+            String embed = um.group(1).replace("\\/", "/").replace("&amp;", "&");
+
+            String provider = decodeB64Param(embed);
+            if (provider == null || provider.isEmpty()) {
+                provider = embed;
+            }
+            if (provider == null || !provider.startsWith("http")) {
+                return out;
+            }
+            Log.d(TAG, "Proveedor: " + provider);
+
+            String label = deriveLabel(ref.label, provider);
+            return probeProvider(provider, label);
+        } catch (Exception e) {
+            Log.w(TAG, "Fuente " + ref.id + " falló: " + e.getMessage());
+            return out;
+        }
+    }
+
+    /** Descarga la página del proveedor, extrae manifiestos y los clasifica. */
+    private static List<Result> probeProvider(String provider, String label) {
+        List<Result> out = new ArrayList<>();
+        if (provider == null || provider.isEmpty()) {
+            return out;
+        }
+        // Bitmovin + DRM: imposible con ExoPlayer 1.8.1 (§2.5).
+        if (provider.contains("/drm/")) {
+            Log.d(TAG, "Proveedor DRM descartado: " + provider);
+            return out;
+        }
+        String ua = isLa18(provider) ? GOOGLEBOT_UA : Http.DEFAULT_USER_AGENT;
+        String referer = originOf(provider);
+
+        if (isManifest(provider)) {
+            int quality = Http.get().probeM3u8Quality(provider, referer);
+            out.add(new Result(provider, referer, label, quality > 0, quality));
+            return out;
+        }
+
+        String html;
+        try {
+            html = Http.get().getWithUserAgent(provider, referer, ua);
+        } catch (Exception e) {
+            Log.d(TAG, "Proveedor no accesible: " + provider + " -> " + e.getMessage());
+            return out;
+        }
+
+        // Redirección JS (streamtp-golden1.click -> streamtp99a.sbs, §2.7).
+        String redirected = jsRedirect(html, provider);
+        if (redirected != null && !redirected.equals(provider)) {
+            try {
+                html = Http.get().getWithUserAgent(redirected, referer, ua);
+                provider = redirected;
+            } catch (Exception e) {
+                Log.d(TAG, "Redirección JS no accesible: " + redirected);
+            }
+        }
+
+        List<String> manifests = extractManifests(html, provider);
+
+        // Un salto de iframe: tvf90 1.php -> /5.php?stream=X (HLS en texto plano).
+        if (manifests.isEmpty()) {
+            manifests = mineIframes(html, provider, referer, ua, 1);
+        }
+
+        for (String manifest : manifests) {
+            int quality = Http.get().probeM3u8Quality(manifest, referer);
+            out.add(new Result(manifest, referer, label, quality > 0, quality));
+            Log.d(TAG, "Manifiesto q=" + quality + " " + manifest);
+        }
+        if (out.isEmpty() && looksDrm(html)) {
+            Log.d(TAG, "Página con DRM/DASH sin HLS; se omite: " + provider);
+        }
+        return out;
+    }
+
+    /**
+     * Sigue hasta {@code maxHops} iframes del mismo proveedor y devuelve los
+     * manifiestos encontrados dentro (tvf90 mete el .m3u8 en /5.php).
+     */
+    private static List<String> mineIframes(String html, String pageUrl, String referer,
+                                            String ua, int maxHops) {
+        List<String> result = new ArrayList<>();
+        if (html == null || maxHops <= 0) {
+            return result;
+        }
+        Matcher frames = IFRAME.matcher(html);
+        List<String> frameUrls = new ArrayList<>();
+        while (frames.find()) {
+            String absolute = resolveUrl(pageUrl, decodeEntities(frames.group(1)));
+            if (absolute != null && !absolute.equals(pageUrl)) {
+                frameUrls.add(absolute);
+            }
+        }
+        for (String frameUrl : frameUrls) {
+            String frameHtml;
+            try {
+                frameHtml = Http.get().getWithUserAgent(frameUrl, referer, ua);
+            } catch (Exception e) {
+                Log.d(TAG, "Iframe no accesible: " + frameUrl + " -> " + e.getMessage());
+                continue;
+            }
+            result.addAll(extractManifests(frameHtml, frameUrl));
+            if (result.isEmpty()) {
+                result.addAll(mineIframes(frameHtml, frameUrl, referer, ua, maxHops - 1));
+            }
+            if (!result.isEmpty()) {
+                return result;
+            }
+        }
+        return result;
+    }
+
+    /** ¿La página carga un reproductor DASH/DRM? (solo para diagnóstico). */
+    private static boolean looksDrm(String html) {
+        if (html == null) return false;
+        String lower = html.toLowerCase(Locale.US);
+        return lower.contains("dash.js") || lower.contains("shaka-player")
+                || lower.contains("bitmovinplayer") || lower.contains(".mpd");
+    }
+
+    /** {@code https://host/path?x} -> {@code https://host/} (Referer de origen). */
+    private static String originOf(String url) {
+        if (url == null) return FL_REFERER;
+        try {
+            URI uri = new URI(url);
+            if (uri.getScheme() == null || uri.getHost() == null) return FL_REFERER;
+            return uri.getScheme() + "://" + uri.getHost() + "/";
+        } catch (URISyntaxException e) {
+            return FL_REFERER;
+        }
+    }
+
+    private static boolean isLa18(String providerUrl) {
+        return providerUrl != null && providerUrl.toLowerCase(Locale.US).contains("la18hd");
+    }
+
+    /**
+     * Redirección hecha en JavaScript: {@code const nuevoDominio = "https://…"}
+     * + {@code location.replace(nuevoDominio + rutaActual)} (§2.7).
+     */
+    private static String jsRedirect(String html, String base) {
+        if (html == null || html.isEmpty() || html.length() > MAX_TEXT_LENGTH) {
+            return null;
+        }
+        Matcher literal = Pattern.compile(
+                "location\\s*\\.\\s*replace\\s*\\(\\s*[\"'](https?://[^\"')]+)")
+                .matcher(html);
+        if (literal.find()) {
+            return literal.group(1);
+        }
+        Matcher variable = Pattern.compile(
+                "(?:const|let|var)\\s+[A-Za-z_$][\\w$]*\\s*=\\s*[\"'](https?://[^\"']+)[\"']")
+                .matcher(html);
+        String target = null;
+        while (variable.find()) {
+            String candidate = variable.group(1);
+            if (candidate != null && !candidate.equals(base)) {
+                target = candidate;
+            }
+        }
+        if (target != null && html.contains("location.replace")) {
+            return target;
+        }
+        return null;
+    }
+
+    /**
+     * Manifiestos de la página del proveedor:
+     * (a) .m3u8 en texto plano, (b) ofuscador streamxhd1,
+     * (c) minería genérica de respaldo.
+     */
+    private static List<String> extractManifests(String html, String providerUrl) {
+        LinkedHashSet<String> found = new LinkedHashSet<>();
+        if (html == null || html.isEmpty() || html.length() > MAX_TEXT_LENGTH) {
+            return new ArrayList<>(found);
+        }
+
+        // (a) texto plano
+        collectManifests(html, providerUrl, found);
+
+        // (b) streamxhd1: atob -> dígitos -> restar k -> ASCII
+        if (found.isEmpty() && isStreamx(providerUrl)) {
+            collectStreamx(html, providerUrl, found);
+        }
+
+        // (c) minería genérica
+        if (found.isEmpty()) {
+            LinkedHashSet<String> mined = new LinkedHashSet<>();
+            mine(html, providerUrl, 0, mined);
+            for (String url : mined) {
+                if (isManifest(url)) {
+                    found.add(url);
+                }
+            }
+        }
+        return new ArrayList<>(found);
+    }
+
+    private static void collectManifests(String text, String base, Set<String> out) {
+        if (text == null || text.isEmpty()) {
+            return;
+        }
+        Matcher m = M3U8.matcher(text);
+        while (m.find()) {
+            String absolute = resolveUrl(base, decodeEntities(m.group()));
+            if (absolute != null) {
+                out.add(absolute);
+            }
+        }
+    }
+
+    private static boolean isStreamx(String providerUrl) {
+        return providerUrl != null && providerUrl.toLowerCase(Locale.US).contains("streamxhd");
+    }
+
+    /**
+     * Desofusca el wrapper de streamxhd1 (§2.4 del informe, verificado en vivo):
+     *
+     * <pre>
+     * var playbackURL="",lE=[],_s="lNX";
+     * lE=[[0,"bkF953886ZV"],[1,"bmg953898Ow"], ...];   // ~141 pares
+     * var k=KiEDA()+WtjBt();                          // SUMA de funciones
+     * lE.forEach(e=&gt;{ playbackURL+=String.fromCharCode(
+     *     parseInt(atob(e[1]).replace(/\D/g,''))-k) });
+     * </pre>
+     *
+     * <p>Dos trampas: (1) la página contiene ~850 pares pero solo los ~141 que
+     * aparecen antes de {@code var adsPayload} son los del manifiesto; (2) la
+     * clave no es un literal sino la suma de los {@code return} de las funciones
+     * nombradas en {@code var k=...}. Se prueban todas las claves candidatas y
+     * se acepta la primera que produzca una URL con {@code .m3u8}.</p>
+     */
+    private static void collectStreamx(String html, String base, Set<String> out) {
+        if (html == null || html.isEmpty()) {
+            return;
+        }
+        String script = html;
+        int ads = script.indexOf("adsPayload");
+        if (ads > 0) {
+            script = script.substring(0, ads);
+        }
+
+        List<int[]> order = new ArrayList<>();
+        Map<Integer, String> pairs = new HashMap<>();
+        Matcher pair = B64_PAIR.matcher(script);
+        int seq = 0;
+        while (pair.find()) {
+            int index;
+            try {
+                index = Integer.parseInt(pair.group(1));
+            } catch (NumberFormatException e) {
+                index = seq;
+            }
+            if (!pairs.containsKey(Integer.valueOf(index))) {
+                pairs.put(Integer.valueOf(index), pair.group(2));
+                order.add(new int[]{index, seq});
+            }
+            seq++;
+        }
+        if (pairs.isEmpty()) {
+            return;
+        }
+        Collections.sort(order, new Comparator<int[]>() {
+            @Override
+            public int compare(int[] a, int[] b) {
+                if (a[0] != b[0]) return a[0] < b[0] ? -1 : 1;
+                return a[1] < b[1] ? -1 : (a[1] == b[1] ? 0 : 1);
+            }
+        });
+        List<String> blobs = new ArrayList<>(order.size());
+        for (int[] entry : order) {
+            blobs.add(pairs.get(Integer.valueOf(entry[0])));
+        }
+
+        Map<String, Integer> functions = new HashMap<>();
+        Matcher fn = FN_RETURN.matcher(script);
+        while (fn.find()) {
+            try {
+                functions.put(fn.group(1), Integer.parseInt(fn.group(2)));
+            } catch (NumberFormatException ignored) {
+                // función no numérica: se ignora
+            }
+        }
+
+        LinkedHashSet<Integer> keys = new LinkedHashSet<>();
+        Matcher expr = K_EXPR.matcher(script);
+        while (expr.find()) {
+            Integer sum = sumOfFunctions(expr.group(1), functions);
+            if (sum != null) {
+                keys.add(sum);
+            }
+        }
+        Matcher literal = K_LITERAL.matcher(script);
+        while (literal.find()) {
+            try {
+                keys.add(Integer.parseInt(literal.group(1)));
+            } catch (NumberFormatException ignored) {
+                // literal demasiado grande: se ignora
+            }
+        }
+        keys.add(0); // último recurso: algunos wrappers no desplazan
+
+        for (Integer k : keys) {
+            if (decodeStreamxPairs(blobs, k.intValue(), base, out)) {
+                return;
+            }
+        }
+
+        // Variante sin atob: el blob de dígitos está en crudo.
+        Matcher raw = DIGIT_BLOB.matcher(script);
+        while (raw.find()) {
+            List<Integer> codes = digits(raw.group());
+            if (!codes.isEmpty()) {
+                for (Integer k : keys) {
+                    if (decodeCodes(codes, k.intValue(), base, out)) {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+
+    /** Suma los {@code return} de todas las funciones invocadas en la expresión. */
+    private static Integer sumOfFunctions(String expression, Map<String, Integer> functions) {
+        Matcher call = IDENT_CALL.matcher(expression == null ? "" : expression);
+        int sum = 0;
+        int found = 0;
+        while (call.find()) {
+            Integer value = functions.get(call.group(1));
+            if (value == null) {
+                return null; // expresión no resoluble: no es una clave válida
+            }
+            sum += value.intValue();
+            found++;
+        }
+        return found == 0 ? null : Integer.valueOf(sum);
+    }
+
+    /**
+     * Decodifica la lista ordenada de pares base64 con la clave {@code k}:
+     * {@code chr(int(digits(atob(b64))) - k)}.
+     */
+    private static boolean decodeStreamxPairs(List<String> blobs, int k, String base,
+                                              Set<String> out) {
+        StringBuilder sb = new StringBuilder(blobs.size());
+        for (String blob : blobs) {
+            String decoded = decodeBase64(blob.replaceAll("\\s+", ""));
+            if (decoded == null || decoded.isEmpty()) {
+                continue;
+            }
+            StringBuilder numbers = new StringBuilder();
+            for (int i = 0; i < decoded.length(); i++) {
+                char c = decoded.charAt(i);
+                if (c >= '0' && c <= '9') {
+                    numbers.append(c);
+                }
+            }
+            if (numbers.length() == 0) {
+                continue;
+            }
+            try {
+                int code = Integer.parseInt(numbers.toString()) - k;
+                if (code > 9 && code < 127) {
+                    sb.append((char) code);
+                }
+            } catch (NumberFormatException ignored) {
+                // número enorme: no forma parte de la URL
+            }
+        }
+        String text = sb.toString();
+        if (text.contains(".m3u8")) {
+            collectManifests(text, base, out);
+            return !out.isEmpty();
+        }
+        return false;
+    }
+
+    private static boolean decodeCodes(List<Integer> codes, int k, String base, Set<String> out) {
+        StringBuilder sb = new StringBuilder(codes.size());
+        for (int code : codes) {
+            int c = code - k;
+            if (c >= 9 && c <= 126) {
+                sb.append((char) c);
+            }
+        }
+        String text = sb.toString();
+        if (text.contains(".m3u8")) {
+            collectManifests(text, base, out);
+            return !out.isEmpty();
+        }
+        return false;
+    }
+
+    private static List<Integer> digits(String text) {
+        List<Integer> numbers = new ArrayList<>();
+        if (text == null) {
+            return numbers;
+        }
+        Matcher m = DIGITS.matcher(text);
+        while (m.find()) {
+            try {
+                numbers.add(Integer.parseInt(m.group()));
+            } catch (NumberFormatException ignored) {
+                // número demasiado grande: se ignora
+            }
+        }
+        return numbers;
+    }
+
+    // ------------------------------------------------------------------
+    // Helpers de etiquetas y orden
+    // ------------------------------------------------------------------
+
+    /**
+     * Deduplica por URL y ordena por calidad: señales vivas (2) primero, luego
+     * placeholders estáticos (1) y al final las no verificadas (0).
+     */
+    private static List<Result> orderResults(List<Result> input) {
+        LinkedHashMap<String, Result> unique = new LinkedHashMap<>();
+        for (Result r : input) {
+            if (r == null || r.url == null || r.url.isEmpty()) continue;
+            Result previous = unique.get(r.url);
+            if (previous == null) {
+                unique.put(r.url, r);
+            } else if (r.quality > previous.quality) {
+                // Misma URL desde otra fuente: nos quedamos con la mejor medición.
+                unique.put(r.url, r);
+            }
+        }
+        List<Result> ordered = new ArrayList<>(unique.values());
+        final List<Result> original = new ArrayList<>(ordered);
+        Collections.sort(ordered, new Comparator<Result>() {
+            @Override
+            public int compare(Result a, Result b) {
+                int qa = a.quality;
+                int qb = b.quality;
+                if (qa != qb) return qb - qa;              // 2 > 1 > 0
+                return original.indexOf(a) - original.indexOf(b); // orden estable
+            }
+        });
+        return ordered;
+    }
+
+    private static boolean isManifest(String url) {
+        if (url == null) return false;
+        String path = url.toLowerCase(Locale.US);
+        int q = path.indexOf('?');
+        if (q >= 0) path = path.substring(0, q);
+        return path.endsWith(".m3u8");
+    }
+
+    private static String extractSlug(String value) {
+        if (value == null) return "";
+        String s = value.trim();
+        if (s.isEmpty()) return "";
+        int query = s.indexOf('?');
+        if (query >= 0) s = s.substring(0, query);
+        int hash = s.indexOf('#');
+        if (hash >= 0) s = s.substring(0, hash);
+        if (s.startsWith("http")) {
+            int slash = s.lastIndexOf('/');
+            if (slash >= 0) s = s.substring(slash + 1);
+        }
+        return s.trim();
+    }
+
+    /** Etiqueta legible: la visible del botón o la derivada de ?stream=<slug>. */
+    private static String deriveLabel(String label, String providerUrl) {
+        String current = label == null ? "" : label.trim();
+        if (!current.isEmpty() && !GENERIC_LABEL.matcher(current).matches()) {
+            return current;
+        }
+
+        String stream = queryParam(providerUrl, "stream");
+        if (stream == null || stream.isEmpty()) {
+            return current.isEmpty() ? "Fuente" : current;
+        }
+        String key = stream.toLowerCase(Locale.US);
+
+        if (key.equals("espn")) return "ESPN";
+        if (key.equals("tntar")) return "TNT Sports";
+        if (key.equals("winplus")) return "Win Sports+";
+        if (key.equals("dsports")) return "DSports";
+        if (key.equals("m_laliga") || key.equals("mlaliga")) return "Movistar LaLiga";
+        if (key.startsWith("amazon")) return "Prime Video";
+        if (key.startsWith("disney")) return suffix("Disney+", stream);
+        if (key.startsWith("espn")) return suffix("ESPN", stream);
+        if (key.startsWith("dsports")) return suffix("DSports", stream);
+        if (key.startsWith("dazn")) return suffix("DAZN", stream);
+        if (key.startsWith("tyc")) return "TyC Sports";
+        if (key.startsWith("fox") && key.endsWith("ar")) return suffix("Fox Sports", stream);
+        return prettify(stream);
+    }
+
+    private static String suffix(String base, String stream) {
+        String n = firstDigits(stream);
+        return n.isEmpty() ? base : base + " " + n;
+    }
+
+    private static String firstDigits(String value) {
+        Matcher m = DIGITS.matcher(value == null ? "" : value);
+        return m.find() ? m.group() : "";
+    }
+
+    private static String prettify(String slug) {
+        String cleaned = slug.replace('_', ' ').replace('-', ' ').trim();
+        String[] parts = WS.split(cleaned);
+        StringBuilder sb = new StringBuilder();
+        for (String part : parts) {
+            if (part.isEmpty()) continue;
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(Character.toUpperCase(part.charAt(0)));
+            if (part.length() > 1) sb.append(part.substring(1));
+        }
+        return sb.length() == 0 ? "Fuente" : sb.toString();
+    }
+
+    private static String queryParam(String url, String name) {
+        if (url == null || url.isEmpty()) return null;
+        Matcher m = Pattern.compile("[?&]" + Pattern.quote(name) + "=([^&#]+)").matcher(url);
+        if (!m.find()) return null;
+        try {
+            return java.net.URLDecoder.decode(m.group(1), "UTF-8");
+        } catch (Exception e) {
+            return m.group(1);
+        }
+    }
+
+    private static String cleanLabel(String raw) {
+        if (raw == null) return "";
+        String text = HTML_TAG.matcher(raw).replaceAll(" ");
+        text = decodeEntities(text).replace("&nbsp;", " ").replace("&amp;", "&");
+        text = WS.matcher(text).replaceAll(" ").trim();
+        if (text.length() > 40) {
+            text = text.substring(0, 40).trim();
+        }
+        // Las etiquetas puramente numéricas son el id de la fuente, no un canal.
+        if (text.isEmpty() || DIGITS.matcher(text).matches()) return "";
+        return text;
+    }
+
+    // ------------------------------------------------------------------
+    // API de canales
+    // ------------------------------------------------------------------
+
+    private static String resolveChannelEmbed(String slug, int server) {
+        try {
+            String api = FL_BASE + "/api/direct-playback.php?type=channel&slug="
+                    + encode(slug) + "&server=" + server;
+            String body = Http.get().getJson(api, FL_REFERER);
+            if (body == null || !body.contains("\"success\":true")) {
+                return null;
+            }
+            Matcher um = URL_FIELD.matcher(body);
+            if (!um.find()) {
+                return null;
+            }
+            String embed = um.group(1).replace("\\/", "/").replace("&amp;", "&");
+            String provider = decodeB64Param(embed);
+            if (provider == null || provider.isEmpty()) {
+                provider = embed;
+            }
+            return provider != null && provider.startsWith("http") ? provider : null;
+        } catch (Exception e) {
+            Log.d(TAG, "API de canales falló para " + slug + " (server " + server + "): "
+                    + e.getMessage());
+            return null;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Minería genérica (fallback)
+    // ------------------------------------------------------------------
 
     /**
      * Recursively mine a text blob. Depth is capped at 3 and oversized blobs
@@ -283,6 +1166,21 @@ public final class StreamResolver {
         }
     }
 
+    private static String decodeB64Param(String url) {
+        try {
+            int r = url.indexOf("?r=");
+            if (r < 0) return null;
+            String val = url.substring(r + 3);
+            int amp = val.indexOf('&');
+            if (amp > 0) val = val.substring(0, amp);
+            byte[] bytes = Base64.decode(val, Base64.DEFAULT);
+            String decoded = new String(bytes, "UTF-8");
+            return decoded.startsWith("http") ? decoded : null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private static String decodeBase64(String value) {
         try {
             String padded = value;
@@ -294,6 +1192,11 @@ public final class StreamResolver {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    private static String encode(String s) {
+        try { return java.net.URLEncoder.encode(s, "UTF-8"); }
+        catch (Exception e) { return s; }
     }
 
     private static String unescape(String value) {

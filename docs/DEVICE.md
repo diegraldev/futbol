@@ -28,17 +28,21 @@ If it says `no route to host`, the TV is asleep or ADB is off.
 futbol-libre.app
 librefutboltv.sx
 streamtp99a.sbs
-la18hd.su
+tvf90.com            # server-1 (HLS tras 1 iframe: 1.php -> /5.php)
+la18hd.su            # needs Googlebot UA; 403 with a browser UA
 streamxhd1.com
-*.domhsd.com
-*.futvivosk.com
-rojadirecta.st
-tvrojadirecta.info
-pirlotv.la
-alangulotv.cx
+*.domhsd.com         # CDN of streamtp99a
+*.ftlly.com          # CDN of tvf90.com
+*.futvivosk.com      # CDN of streamxhd1 (IP-bound token)
+*.fubo18.com         # CDN of la18hd (on public blocklists: never the only source)
 ```
 
+Removed as dead/useless (they returned no playable stream and only added
+latency): `rojadirecta.st`, `tvrojadirecta.info`, `pirlotv.la`, `alangulotv.cx`.
+
 If a match page loads but the stream does not, check the DNS filter log first.
+If only **some** sources fail, check the provider list above — `fubo18.com` in
+particular is DNS-sinkholed by many filtered resolvers.
 
 ## Time
 
