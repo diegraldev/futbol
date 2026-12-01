@@ -20,6 +20,19 @@ public class Match {
     private String url = "";
     private int sourceCount = 0;
     private List<String> links = new ArrayList<>();
+    /**
+     * Fin de ciclo de vida que publica la fuente ({@code data-lifecycle-expires-at}
+     * / {@code data-terminal-expires-at}, en epoch ms). {@code 0} = desconocido.
+     * A partir de ese instante el evento ya no está en juego: NUNCA puede ser
+     * "EN VIVO" (ver {@link tv.miptv.max.ui.EcuTime#clasificar}).
+     */
+    private long expiresAtMs = 0L;
+    /**
+     * Verdad externa (ESPN) de que el partido ya terminó. La agenda de
+     * futbol-libre.app re-databa los partidos del día anterior con +24 h, así
+     * que la hora de la fuente no basta para decidir si está en juego.
+     */
+    private boolean finalizado = false;
 
     public Match() {
     }
@@ -90,6 +103,24 @@ public class Match {
 
     public void setLinks(List<String> links) {
         this.links = links == null ? new ArrayList<String>() : links;
+    }
+
+    /** Fin de ciclo publicado por la fuente (epoch ms) o {@code 0} si no lo da. */
+    public long getExpiresAtMs() {
+        return expiresAtMs;
+    }
+
+    public void setExpiresAtMs(long expiresAtMs) {
+        this.expiresAtMs = expiresAtMs > 0L ? expiresAtMs : 0L;
+    }
+
+    /** {@code true} si una fuente externa confirma que el partido ya terminó. */
+    public boolean isFinalizado() {
+        return finalizado;
+    }
+
+    public void setFinalizado(boolean finalizado) {
+        this.finalizado = finalizado;
     }
 
     public int getSourceCount() {

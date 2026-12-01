@@ -392,7 +392,7 @@ public class MainActivity extends AppCompatActivity
                 continue;
             }
             if (mode == MODE_LIVE) {
-                EcuTime.Info info = EcuTime.clasificar(match.getKickoffIso(), now);
+                EcuTime.Info info = EcuTime.clasificar(match, now);
                 if (info.estado != EcuTime.Estado.EN_VIVO) continue;
             } else {
                 int offset = EcuTime.dayOffsetEcu(match.getKickoffIso(), now);
@@ -414,7 +414,7 @@ public class MainActivity extends AppCompatActivity
 
         int liveCount = 0;
         for (Match match : allMatches) {
-            if (EcuTime.clasificar(match.getKickoffIso(), now).estado == EcuTime.Estado.EN_VIVO) {
+            if (EcuTime.clasificar(match, now).estado == EcuTime.Estado.EN_VIVO) {
                 liveCount++;
             }
         }
@@ -477,7 +477,7 @@ public class MainActivity extends AppCompatActivity
         long now = System.currentTimeMillis();
         int live = 0;
         for (Match match : allMatches) {
-            if (EcuTime.clasificar(match.getKickoffIso(), now).estado == EcuTime.Estado.EN_VIVO) {
+            if (EcuTime.clasificar(match, now).estado == EcuTime.Estado.EN_VIVO) {
                 live++;
             }
         }

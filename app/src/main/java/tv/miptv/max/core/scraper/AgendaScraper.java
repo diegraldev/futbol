@@ -2,9 +2,13 @@ package tv.miptv.max.core.scraper;
 
 import android.util.Log;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -72,6 +76,24 @@ public final class AgendaScraper {
 
     /** Ventana de HTML que se inspecciona después de cada tarjeta. */
     private static final int CARD_TAIL_WINDOW = 1500;
+
+    /**
+     * Scoreboard público de ESPN. Se usa como segunda opinión porque la agenda
+     * de futbol-libre.app re-databa los partidos del día anterior con {@code +24 h}:
+     * un partido jugado ayer reaparecía hoy con la misma hora y se pintaba
+     * "EN VIVO" (el stream, post-partido). La fuente no expone ninguna marca que
+     * delate ese corrimiento, así que la hora se contrasta con ESPN.
+     *
+     * <p>{@code limit=1000} es imprescindible: sin él la respuesta se corta en
+     * 100 eventos y faltan ligas (Brasileirão, Chile, Colombia…).</p>
+     */
+    private static final String ESPN_SCOREBOARD =
+            "https://site.api.espn.com/apis/site/v2/sports/soccer/all/scoreboard"
+                    + "?dates=%s&limit=1000";
+    /** El corrimiento conocido es de 24 h; 36 h deja margen sin cruzar de día. */
+    private static final long ESPN_MAX_DISTANCE_MS = 36L * 60L * 60L * 1000L;
+    /** Reajustes finos de hora (p. ej. 19:45 -> 20:00) sin cambiar de día. */
+    private static final long ESPN_MAX_REFINE_MS = 6L * 60L * 60L * 1000L;
 
     /**
      * Resuelve el stream definitivo para un partido usando la API de Fútbol Libre.
@@ -165,7 +187,7 @@ public final class AgendaScraper {
     }
 
     private static int stateRank(Match m, long now) {
-        EcuTime.Estado estado = EcuTime.clasificar(m.getKickoffIso(), now).estado;
+        EcuTime.Estado estado = EcuTime.clasificar(m, now).estado;
         if (estado == EcuTime.Estado.EN_VIVO) return 0;
         if (estado == EcuTime.Estado.PROXIMO) return 1;
         return 2;
@@ -341,6 +363,9 @@ public final class AgendaScraper {
         } finally {
             pool.shutdownNow();
         }
+        // Segunda opinión externa: corrige el corrimiento de +24 h de la fuente
+        // y sólo después se deduplica (el corrimiento unifica duplicados).
+        verifyWithEspn(all);
         return deduplicate(all);
     }
 
@@ -431,90 +456,151 @@ public final class AgendaScraper {
         return true;
     }
 
-    /** Parse the real card layout of futbol-libre.app (verificado 30-nov-2026). */
+    /**
+     * Parser de las tarjetas reales de futbol-libre.app (verificado 30-nov-2026).
+     *
+     * <p>Se trocea el HTML por el inicio de cada tarjeta en lugar de usar un
+     * único regex con {@code [\s\S]{0,4000}?}: las filas de resultado no tienen
+     * {@code <a class="agenda-open-match">} y el regex anterior se "tragaba" la
+     * tarjeta siguiente, generando duplicados con hora y enlace cruzados.</p>
+     *
+     * <p>Atributos relevantes:</p>
+     * <ul>
+     *   <li>{@code data-source-instant}: hora de inicio real, ISO 8601 en UTC.</li>
+     *   <li>{@code data-lifecycle-expires-at}: epoch <b>segundos</b> en que la
+     *       fuente saca el evento del aire → de ahí en adelante NO hay partido.</li>
+     *   <li>{@code data-terminal-expires-at}: presente sólo en filas de
+     *       resultado ("Cagliari 0 – 1 Milan"), sin fuentes reproducibles.</li>
+     *   <li>{@code hidden}: lo llevan <b>las 54 tarjetas</b>; sólo es un
+     *       placeholder que el JS del sitio quita al cargar. NO significa
+     *       "caducado" (usarlo dejaría la agenda vacía).</li>
+     * </ul>
+     */
     private static void parseFutbolLibreApp(String html, String baseUrl, List<Match> result) {
-        // Tarjeta real:
-        // <div class="source-agenda-event" data-source-instant="2026-11-29T17:00:00+00:00"...>
-        //   <button ...><span class="source-agenda-time">17:00</span>
-        //   <strong><span class="source-agenda-competition">Super Lig:</span> Fenerbahçe vs BB Erzurumspor</strong>
-        //   <span class="source-agenda-count">12</span>
-        //   <a class="agenda-source-button" href="/match/slug#source=21151"><small>ESPN 5</small></a> ...
-        //   <a class="agenda-open-match" href="/match/slug">Abrir partido</a>
-        Pattern card = Pattern.compile(
-                "<div\\s+class=[\"']source-agenda-event[\"'][^>]*"
-                        + "data-source-instant=[\"']([^\"']+)[\"'][\\s\\S]{0,4000}?"
-                        + "<strong[^>]*>([\\s\\S]*?)</strong>[\\s\\S]{0,4000}?"
-                        + "<a\\s+class=[\"']agenda-open-match[\"']\\s+href=[\"']([^\"']+)[\"']",
+        Pattern cardStart = Pattern.compile(
+                "<div\\b[^>]*class=[\"'][^\"']*source-agenda-event[^\"']*[\"'][^>]*>",
                 Pattern.CASE_INSENSITIVE);
-        Matcher c = card.matcher(html);
+        Matcher cards = cardStart.matcher(html);
+        List<int[]> spans = new ArrayList<>();
+        while (cards.find()) {
+            spans.add(new int[]{cards.start(), cards.end()});
+        }
         long now = System.currentTimeMillis();
-        while (c.find()) {
-            String datetime = c.group(1);
-            // FIX: el feed viene en UTC y comparar el string de fecha contra la
-            // fecha del dispositivo descartaba partidos del día. Ahora se
-            // clasifica en días calendario de Ecuador (ayer / hoy / mañana).
-            int offsetEcu = EcuTime.dayOffsetEcu(datetime, now);
-            if (offsetEcu != -1 && offsetEcu != 0 && offsetEcu != 1) continue;
+        Pattern sourcePattern = Pattern.compile(
+                "<a[^>]*class=[\"']agenda-source-button[\"'][^>]*href=[\"']([^\"']+)[\"'][^>]*>"
+                        + "[\\s\\S]{0,200}?<small>([^<]+)</small>",
+                Pattern.CASE_INSENSITIVE);
+        Pattern openPattern = Pattern.compile(
+                "<a[^>]*class=[\"']agenda-open-match[\"'][^>]*href=[\"']([^\"']+)[\"']",
+                Pattern.CASE_INSENSITIVE);
+        Pattern strongPattern = Pattern.compile("<strong[^>]*>([\\s\\S]*?)</strong>",
+                Pattern.CASE_INSENSITIVE);
+        Pattern timePattern = Pattern.compile(
+                "<time\\b[^>]*datetime=[\"']([^\"']+)[\"']", Pattern.CASE_INSENSITIVE);
 
-            String title = clean(c.group(2));           // "Super Lig: Fenerbahçe vs BB Erzurumspor"
-            String href = c.group(3);
-            // Separador "competición: equipos" es ": " (dos puntos + espacio):
-            // cortar por el primer ':' rompía con títulos que empiezan por hora.
+        for (int i = 0; i < spans.size(); i++) {
+            int[] span = spans.get(i);
+            String tag = html.substring(span[0], span[1]);
+            int end = i + 1 < spans.size() ? spans.get(i + 1)[0]
+                    : Math.min(html.length(), span[1] + CARD_TAIL_WINDOW);
+            String cardHtml = html.substring(span[0], end);
+
+            String datetime = attr(tag, "data-source-instant");
+            if (datetime == null && cardHtml.length() > span[1] - span[0]) {
+                Matcher t = timePattern.matcher(cardHtml);
+                if (t.find()) datetime = t.group(1);
+            }
+            if (datetime == null) continue;
+
+            // Filas de resultado / terminales: sin fuentes reproducibles.
+            if (attr(tag, "data-terminal-expires-at") != null) continue;
+
+            long lifecycle = epochSeconds(attr(tag, "data-lifecycle-expires-at"));
+            long terminal = epochSeconds(attr(tag, "data-terminal-expires-at"));
+            long expiresAt = 0L;
+            if (lifecycle > 0 && terminal > 0) expiresAt = Math.min(lifecycle, terminal);
+            else expiresAt = Math.max(lifecycle, terminal);
+
+            String title = "";
+            Matcher st = strongPattern.matcher(cardHtml);
+            if (st.find()) title = clean(st.group(1));
+            if (title.isEmpty()) continue;
+
+            // "Championship: Swansea City vs Cardiff City" -> liga + equipos.
             int colon = title.indexOf(": ");
             String liga = colon > 0 ? title.substring(0, colon).trim() : "Fútbol";
             String teamsText = colon > 0 ? title.substring(colon + 2).trim() : title;
-            // Mi Fútbol TV solo muestra fútbol: NBA/NHL/NFL/FIBA/béisbol/pádel fuera.
             if (NON_FOOTBALL.matcher(liga).find()) continue;
+
+            // Marcador dentro del título ("Cagliari 0 – 1 AC Milan") = resultado.
+            if (title.matches(".*\\d\\s*[–-]\\s*\\d.*")) continue;
+
             String[] teams = splitTeams(teamsText);
             if (teams == null) continue;
             if (BASEBALL_TEAMS.matcher(teams[0] + " " + teams[1]).find()) continue;
-            String absolute = stripFragment(resolve(baseUrl, href));
+
+            String absolute = null;
+            Matcher om = openPattern.matcher(cardHtml);
+            if (om.find()) absolute = stripFragment(resolve(baseUrl, om.group(1)));
+            if (absolute == null) {
+                Matcher sb = sourcePattern.matcher(cardHtml);
+                if (sb.find()) absolute = stripFragment(resolve(baseUrl, sb.group(1)));
+            }
             if (absolute == null) continue;
+
+            // Rango de días: sólo ayer/hoy/mañana (UTC del feed -> calendario ECU).
+            int offsetEcu = EcuTime.dayOffsetEcu(datetime, now);
+            if (offsetEcu != -1 && offsetEcu != 0 && offsetEcu != 1) continue;
 
             Match match = new Match();
             match.setId(Integer.toHexString(absolute.hashCode()));
             match.setLocal(teams[0]);
             match.setVisitante(teams[1]);
             match.setHora(formatTime(datetime));
-            match.setKickoffIso(datetime == null ? "" : datetime);
+            match.setKickoffIso(datetime);
             match.setLiga(liga);
             match.setPais("Español");
             match.setUrl(absolute);
+            match.setExpiresAtMs(expiresAt);
             match.addLink(absolute);
+            if (expiresAt > 0 && now >= expiresAt) match.setFinalizado(true);
 
             // Número de fuentes que anuncia la tarjeta.
-            String cardHtml = c.group(0);
-            String countText = null;
             Matcher count = SOURCE_COUNT.matcher(cardHtml);
             if (count.find()) {
-                countText = count.group(1);
-            } else {
-                int from = c.end();
-                int to = Math.min(html.length(), from + CARD_TAIL_WINDOW);
-                if (from < to) {
-                    Matcher tail = SOURCE_COUNT.matcher(html.substring(from, to));
-                    if (tail.find()) countText = tail.group(1);
-                }
-            }
-            if (countText != null) {
                 try {
-                    match.setSourceCount(Integer.parseInt(countText));
+                    match.setSourceCount(Integer.parseInt(count.group(1)));
                 } catch (NumberFormatException ignored) {
-                    // Sin contador visible: getEffectiveSourceCount() usará los links.
+                    // Sin contador: getEffectiveSourceCount() usará los links.
                 }
             }
 
-            // Los nombres de canal en español están en los <small> de cada fuente.
-            Pattern source = Pattern.compile(
-                    "<a[^>]*class=[\"']agenda-source-button[\"'][^>]*href=[\"']([^\"']+)[\"'][^>]*>"
-                            + "[\\s\\S]{0,200}?<small>([^<]+)</small>",
-                    Pattern.CASE_INSENSITIVE);
-            Matcher s = source.matcher(cardHtml);
+            // Nombres de canal en español: los <small> de cada fuente.
+            Matcher s = sourcePattern.matcher(cardHtml);
             while (s.find()) {
                 String srcUrl = stripFragment(resolve(baseUrl, s.group(1)));
                 if (srcUrl != null) match.addLink(srcUrl + "|" + clean(s.group(2)));
             }
             result.add(match);
+        }
+    }
+
+    /** Valor de un atributo HTML dentro de una etiqueta, o {@code null}. */
+    private static String attr(String tag, String name) {
+        if (tag == null || name == null) return null;
+        Matcher m = Pattern.compile("\\b" + Pattern.quote(name) + "\\s*=\\s*[\"']([^\"']*)[\"']")
+                .matcher(tag);
+        return m.find() ? m.group(1) : null;
+    }
+
+    /** {@code "1796082901"} -> 1796082901000 ms; 0 si no es un epoch válido. */
+    private static long epochSeconds(String value) {
+        if (value == null) return 0L;
+        try {
+            long seconds = Long.parseLong(value.trim());
+            return seconds > 1000000000L ? seconds * 1000L : 0L;
+        } catch (NumberFormatException e) {
+            return 0L;
         }
     }
 
@@ -625,25 +711,322 @@ public final class AgendaScraper {
         List<Match> out = new ArrayList<>();
         Map<String, Match> seen = new LinkedHashMap<>();
         for (Match match : input) {
-            String key = (match.getLocal() + "|" + match.getVisitante() + "|" + match.getHora())
-                    .toLowerCase();
-            if (!seen.containsKey(key)) {
+            String key = matchKey(match);
+            Match existing = seen.get(key);
+            if (existing == null) {
                 seen.put(key, match);
                 out.add(match);
-            } else {
-                // Keep all discovered stream links for the same fixture.
-                Match existing = seen.get(key);
-                for (String link : match.getLinks()) {
-                    existing.addLink(link);
-                }
-                if (existing.getSourceCount() <= 0 && match.getSourceCount() > 0) {
-                    existing.setSourceCount(match.getSourceCount());
-                }
-                if (existing.getKickoffIso().isEmpty() && !match.getKickoffIso().isEmpty()) {
-                    existing.setKickoffIso(match.getKickoffIso());
-                }
+                continue;
+            }
+            // Tarjeta repetida del mismo partido: nos quedamos con el inicio más
+            // temprano (es el que trae la fecha verdadera) y unimos sus fuentes.
+            Match keep = existing;
+            Match drop = match;
+            long a = kickoffMs(existing);
+            long b = kickoffMs(match);
+            if (b > 0 && (a <= 0 || b < a)) {
+                keep = match;
+                drop = existing;
+                int index = out.indexOf(existing);
+                if (index >= 0) out.set(index, match);
+                seen.put(key, match);
+            }
+            if (drop.getExpiresAtMs() > 0
+                    && (keep.getExpiresAtMs() <= 0
+                    || drop.getExpiresAtMs() < keep.getExpiresAtMs())) {
+                keep.setExpiresAtMs(drop.getExpiresAtMs());
+            }
+            if (drop.isFinalizado()) keep.setFinalizado(true);
+            for (String link : drop.getLinks()) {
+                keep.addLink(link);
+            }
+            if (keep.getSourceCount() <= 0 && drop.getSourceCount() > 0) {
+                keep.setSourceCount(drop.getSourceCount());
+            }
+            if (keep.getKickoffIso().isEmpty() && !drop.getKickoffIso().isEmpty()) {
+                keep.setKickoffIso(drop.getKickoffIso());
+                keep.setHora(drop.getHora());
             }
         }
         return out;
+    }
+
+    /**
+     * Clave de identidad de un partido: equipos normalizados + día UTC.
+     * Antes se usaba la hora tal cual, así que "Casa Pia vs Sporting Braga" y
+     * "Casa Pia vs Sporting de Braga" (mismo partido, dos tarjetas) no se
+     * fusionaban nunca.
+     */
+    private static String matchKey(Match match) {
+        long iso = EcuTime.parseIso(match.getKickoffIso());
+        String day = iso > 0 ? EcuTime.fechaUtc(iso) : match.getHora();
+        return normTeam(match.getLocal()) + "|" + normTeam(match.getVisitante()) + "|" + day;
+    }
+
+    // ------------------------------------------------- verificación con ESPN
+    //
+    // futbol-libre.app re-databa a diario los partidos del día anterior con
+    // "+24 h" (misma hora del reloj, fecha nueva). Como la fuente no deja
+    // ninguna marca de ese corrimiento, la hora se contrasta con el scoreboard
+    // público de ESPN: si ESPN tiene el mismo partido y ya terminó, es
+    // FINALIZADO y se recupera la fecha verdadera. Si ESPN no responde, no se
+    // toca nada (fail-open: se comporta como antes del parche).
+
+    /** Un evento del scoreboard de ESPN, ya normalizado. */
+    private static final class EspnGame {
+        final String home;
+        final String away;
+        final long startMs;
+        final boolean finished;
+
+        EspnGame(String home, String away, long startMs, boolean finished) {
+            this.home = home;
+            this.away = away;
+            this.startMs = startMs;
+            this.finished = finished;
+        }
+    }
+
+    /**
+     * Corrige fecha/estado de los partidos con la verdad de ESPN.
+     *
+     * <p>Se consultan tres días UTC alrededor de "ahora - 12 h" porque el día
+     * calendario UTC no coincide con el de Ecuador: a partir de las 19:00 (UTC-5)
+     * en UTC ya es mañana. Con un solo día se quedaban sin corregir justo los
+     * partidos del día anterior, que es el caso que nos ocupa.</p>
+     *
+     * <p>Cualquier fallo de red se ignora sin afectar al scraping.</p>
+     */
+    private static void verifyWithEspn(List<Match> matches) {
+        if (matches == null || matches.isEmpty()) return;
+        long now = System.currentTimeMillis();
+        long base = now - 12L * 60L * 60L * 1000L;
+        final long[] instants = {
+                base - 24L * 60L * 60L * 1000L,
+                base,
+                base + 24L * 60L * 60L * 1000L
+        };
+
+        List<EspnGame> games = new ArrayList<>();
+        ExecutorService pool = Executors.newFixedThreadPool(3);
+        try {
+            List<Future<List<EspnGame>>> futures = new ArrayList<>(instants.length);
+            for (final long instant : instants) {
+                futures.add(pool.submit(new Callable<List<EspnGame>>() {
+                    @Override public List<EspnGame> call() { return fetchEspn(instant); }
+                }));
+            }
+            for (Future<List<EspnGame>> future : futures) {
+                try {
+                    games.addAll(future.get(PER_SOURCE_TIMEOUT_MS, TimeUnit.MILLISECONDS));
+                } catch (Exception ignored) {
+                    future.cancel(true);
+                }
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        if (games.isEmpty()) {
+            Log.w(TAG, "ESPN sin datos: se mantiene la hora de la fuente");
+            return;
+        }
+        Log.i(TAG, "ESPN: " + games.size() + " eventos indexados");
+
+        int corregidos = 0;
+        for (Match match : matches) {
+            long claimed = kickoffMs(match);
+            if (claimed <= 0) continue;
+
+            EspnGame best = null;
+            double bestScore = 0d;
+            long bestDistance = Long.MAX_VALUE;
+            String local = normTeam(match.getLocal());
+            String visitante = normTeam(match.getVisitante());
+            for (EspnGame game : games) {
+                long distance = Math.abs(game.startMs - claimed);
+                if (distance > ESPN_MAX_DISTANCE_MS) continue;
+                double straight = (teamSim(local, game.home) + teamSim(visitante, game.away)) / 2d;
+                double crossed = (teamSim(local, game.away) + teamSim(visitante, game.home)) / 2d;
+                double score = Math.max(straight, crossed);
+                if (score < 0.8d) continue;
+                if (score > bestScore || (score == bestScore && distance < bestDistance)) {
+                    best = game;
+                    bestScore = score;
+                    bestDistance = distance;
+                }
+            }
+            if (best == null) continue;
+
+            if (best.finished) {
+                match.setFinalizado(true);
+                corregidos++;
+            }
+            boolean mover = best.finished || bestDistance <= ESPN_MAX_REFINE_MS;
+            if (mover && best.startMs != claimed) {
+                match.setKickoffIso(EcuTime.isoUtc(best.startMs));
+                match.setHora(EcuTime.horaEcu(best.startMs));
+            }
+        }
+        if (corregidos > 0) {
+            Log.i(TAG, "ESPN: " + corregidos + " partidos ya jugados (la fuente los daba por hoy)");
+        }
+    }
+
+    /** Scoreboard de ESPN para un instante dado. Nunca lanza. */
+    private static List<EspnGame> fetchEspn(long instantMs) {
+        List<EspnGame> games = new ArrayList<>();
+        String day = EcuTime.fechaUtc(instantMs).replace("-", "");
+        if (day.length() != 8) return games;
+        try {
+            String json = Http.get().getJson(String.format(ESPN_SCOREBOARD, day), null);
+            if (json == null || json.isEmpty()) return games;
+            JSONObject root = new JSONObject(json);
+            JSONArray events = root.optJSONArray("events");
+            if (events == null) return games;
+            for (int i = 0; i < events.length(); i++) {
+                JSONObject event = events.optJSONObject(i);
+                if (event == null) continue;
+                long start = EcuTime.parseIso(event.optString("date", ""));
+                if (start <= 0) continue;
+
+                JSONArray competitions = event.optJSONArray("competitions");
+                JSONObject competition = competitions == null ? null : competitions.optJSONObject(0);
+                if (competition == null) continue;
+
+                boolean finished = false;
+                JSONObject status = competition.optJSONObject("status");
+                if (status != null) {
+                    JSONObject type = status.optJSONObject("type");
+                    if (type != null) {
+                        String state = type.optString("state", "");
+                        finished = "post".equalsIgnoreCase(state)
+                                || type.optBoolean("completed", false);
+                    }
+                }
+
+                String home = null;
+                String away = null;
+                JSONArray competitors = competition.optJSONArray("competitors");
+                if (competitors != null) {
+                    for (int k = 0; k < competitors.length(); k++) {
+                        JSONObject competitor = competitors.optJSONObject(k);
+                        if (competitor == null) continue;
+                        JSONObject team = competitor.optJSONObject("team");
+                        if (team == null) continue;
+                        String name = team.optString("displayName", team.optString("name", ""));
+                        if (name.isEmpty()) continue;
+                        if ("home".equalsIgnoreCase(competitor.optString("homeAway", ""))) {
+                            home = name;
+                        } else {
+                            away = name;
+                        }
+                    }
+                }
+                if (home == null || away == null) {
+                    String name = event.optString("name", "");
+                    int at = name.indexOf(" at ");
+                    if (at > 0) {
+                        away = name.substring(0, at).trim();
+                        home = name.substring(at + 4).trim();
+                    }
+                }
+                if (home == null || away == null) continue;
+
+                games.add(new EspnGame(normTeam(home), normTeam(away), start, finished));
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "ESPN no disponible (" + day + "): " + t.getMessage());
+        }
+        return games;
+    }
+
+    /** Normaliza un nombre de equipo: sin acentos, sin clubes ni puntuación. */
+    private static String normTeam(String name) {
+        if (name == null) return "";
+        String s = name.trim();
+        if (s.isEmpty()) return "";
+        s = Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}+", ""); // acentos
+        s = s.toLowerCase(Locale.US);
+        s = s.replaceAll("[^a-z0-9]+", " ").trim();
+        if (s.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (String token : s.split(" ")) {
+            if (NON_SIGNIFICANT.contains(token)) continue;
+            if (token.length() <= 1) continue;
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(token);
+        }
+        return sb.length() > 0 ? sb.toString() : s;
+    }
+
+    /** Palabras de relleno que aparecen en un nombre sí y en la otra fuente no. */
+    private static final List<String> NON_SIGNIFICANT = java.util.Arrays.asList(
+            "fc", "cf", "sc", "ca", "cd", "ac", "as", "ss", "us", "fk", "acf", "afc",
+            "club", "de", "del", "do", "da", "das", "dos", "the");
+
+    /**
+     * 0..1: cuánto se parecen dos nombres de equipo. Sólo devuelve ≥ 0,8 con
+     * evidencia fuerte (iguales, uno contenido en el otro o prefijo), porque un
+     * falso positivo aquí marcaría un partido legítimo como FINALIZADO.
+     */
+    private static double teamSim(String a, String b) {
+        if (a.isEmpty() || b.isEmpty()) return 0d;
+        if (a.equals(b)) return 1d;
+        // "Argentina U17" no es "Argentina": el calificador debe coincidir.
+        if (!qualifiers(a).equals(qualifiers(b))) return 0d;
+        // Tokens "significativos" (≥5 letras): el núcleo del nombre.
+        List<String> ta = coreTokens(a);
+        List<String> tb = coreTokens(b);
+        if (!ta.isEmpty() && !tb.isEmpty()) {
+            if (ta.equals(tb)) return 0.95d;
+            if (ta.containsAll(tb) || tb.containsAll(ta)) return 0.9d;
+            if (prefixMatch(ta, tb)) return 0.8d;
+            return 0d;
+        }
+        // Un nombre es demasiado corto para tener núcleo ("Lyon", "Braga").
+        return prefixMatch(tokens(a, 4), tokens(b, 4)) ? 0.8d : 0d;
+    }
+
+    private static boolean prefixMatch(List<String> xs, List<String> ys) {
+        for (String x : xs) {
+            for (String y : ys) {
+                if (x.equals(y)) continue; // ya cubierto por igualdad/subconjunto
+                if (x.length() >= 4 && y.length() >= 4 && (x.startsWith(y) || y.startsWith(x))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static List<String> tokens(String value, int minLength) {
+        List<String> out = new ArrayList<>();
+        for (String token : value.split(" ")) {
+            if (token.length() >= minLength) out.add(token);
+        }
+        return out;
+    }
+
+    private static List<String> coreTokens(String value) {
+        List<String> out = new ArrayList<>();
+        for (String token : value.split(" ")) {
+            if (token.length() >= 5) out.add(token);
+        }
+        return out;
+    }
+
+    /** Categorías que distinguen planteles: sub-17/20/23, femenino, reservas. */
+    private static final Pattern CATEGORIA = Pattern.compile(
+            "(u\\d{2}|sub\\d{2}|women|femenino|femenina|femeni|reserves?|juvenil)");
+
+    /** Conjunto ordenado de calificadores de plantel de un nombre normalizado. */
+    private static String qualifiers(String value) {
+        StringBuilder sb = new StringBuilder();
+        Matcher m = CATEGORIA.matcher(value);
+        while (m.find()) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(m.group(1));
+        }
+        return sb.toString();
     }
 }

@@ -10,8 +10,8 @@ android {
         applicationId 'tv.miptv.max'
         minSdk 21
         targetSdk 25
-        versionCode 3
-        versionName '2.1-futbol'
+        versionCode 4
+        versionName '2.2-futbol'
 
         ndk {
             abiFilters 'armeabi-v7a'

@@ -93,7 +93,7 @@ public class MatchAdapter extends RecyclerView.Adapter<MatchAdapter.ViewHolder> 
         holder.liga.setText(leagueLabel(match));
 
         // ---- Cabecera: estado / hora (badge a la derecha) ----
-        EcuTime.Info info = EcuTime.clasificar(match.getKickoffIso(), System.currentTimeMillis());
+        EcuTime.Info info = EcuTime.clasificar(match, System.currentTimeMillis());
         if (info.estado == EcuTime.Estado.EN_VIVO) {
             holder.hora.setText(ctx.getString(R.string.badge_live_minute, info.minuto));
             holder.hora.setTextColor(COLOR_LIVE);

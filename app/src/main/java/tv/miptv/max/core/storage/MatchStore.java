@@ -42,6 +42,8 @@ public final class MatchStore {
                 obj.put("pais", m.getPais());
                 obj.put("url", m.getUrl());
                 obj.put("sourceCount", m.getSourceCount());
+                obj.put("expiresAtMs", m.getExpiresAtMs());
+                obj.put("finalizado", m.isFinalizado());
                 JSONArray links = new JSONArray();
                 for (String link : m.getLinks()) {
                     links.put(link);
@@ -82,6 +84,8 @@ public final class MatchStore {
                 m.setPais(obj.optString("pais", ""));
                 m.setUrl(obj.optString("url", ""));
                 m.setSourceCount(obj.optInt("sourceCount", 0));
+                m.setExpiresAtMs(obj.optLong("expiresAtMs", 0L));
+                m.setFinalizado(obj.optBoolean("finalizado", false));
                 JSONArray links = obj.optJSONArray("links");
                 List<String> list = new ArrayList<>();
                 if (links != null) {

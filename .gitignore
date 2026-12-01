@@ -3,3 +3,6 @@ build/
 local.properties
 *.iml
 miptv.jks
+
+# Capturas de QA en la TV: no se versionan
+logs/
