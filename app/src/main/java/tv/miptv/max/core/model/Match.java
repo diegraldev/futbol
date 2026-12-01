@@ -160,6 +160,16 @@ public class Match {
     }
 
     /**
+     * {@code true} si el partido tiene al menos un enlace de proveedor: es
+     * decir, si hoy se puede intentar reproducir. La UI usa esto para no
+     * ofrecer partidos "Sin fuentes" (calendario de ESPN sin stream) como si
+     * fueran reproducibles ni para contarlos en "En Vivo".
+     */
+    public boolean isPlayable() {
+        return getEffectiveSourceCount() > 0;
+    }
+
+    /**
      * Nombres de los canales visibles ("URL|ESPN 2"), hasta 3, unidos por " · ".
      * Devuelve "" si ninguna entrada trae etiqueta.
      */

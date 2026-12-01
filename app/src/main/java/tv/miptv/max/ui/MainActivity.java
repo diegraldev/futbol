@@ -17,6 +17,8 @@ import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -86,6 +88,22 @@ public class MainActivity extends AppCompatActivity
 
     private boolean initialFocusDone = false;
 
+    /**
+     * Orden de presentación: primero los partidos con proveedor (se pueden
+     * abrir), después el resto. Es estable, así que dentro de cada grupo se
+     * conserva el orden por estado/liga/hora de {@link AgendaScraper#sortByLeague}.
+     */
+    private static final Comparator<Match> PLAYABLE_FIRST = new Comparator<Match>() {
+        @Override
+        public int compare(Match a, Match b) {
+            return playableRank(a) - playableRank(b);
+        }
+    };
+
+    private static int playableRank(Match match) {
+        return match != null && match.isPlayable() ? 0 : 1;
+    }
+
     private final Runnable ticker = new Runnable() {
         @Override
         public void run() {
@@ -132,9 +150,8 @@ public class MainActivity extends AppCompatActivity
         applyChannels(loadDefaultChannels());
 
         // Caché offline: pinta algo útil mientras la red responde.
-        List<Match> cached = MatchStore.load(this);
+        List<Match> cached = AgendaScraper.filterCatalog(MatchStore.load(this));
         if (!cached.isEmpty()) {
-            AgendaScraper.sortByLeague(cached);
             applyMatches(cached);
         } else {
             refresh();
@@ -292,9 +309,9 @@ public class MainActivity extends AppCompatActivity
                             applyChannels(channels);
                         }
                         if (matches.isEmpty()) {
-                            List<Match> cached = MatchStore.load(MainActivity.this);
+                            List<Match> cached =
+                                    AgendaScraper.filterCatalog(MatchStore.load(MainActivity.this));
                             if (!cached.isEmpty()) {
-                                AgendaScraper.sortByLeague(cached);
                                 applyMatches(cached);
                                 Toast.makeText(MainActivity.this,
                                         R.string.sin_conexion_cache, Toast.LENGTH_LONG).show();
@@ -391,9 +408,13 @@ public class MainActivity extends AppCompatActivity
                     && !league.equals(AgendaScraper.normalizeLeagueCategory(match.getLiga()))) {
                 continue;
             }
+            EcuTime.Info info = EcuTime.clasificar(match, now);
             if (mode == MODE_LIVE) {
-                EcuTime.Info info = EcuTime.clasificar(match, now);
+                // "En Vivo" = se puede ver AHORA: en juego Y con proveedor.
+                // Antes entraban los partidos de ESPN sin stream y la pestaña
+                // se llenaba de cards que no abrían nada.
                 if (info.estado != EcuTime.Estado.EN_VIVO) continue;
+                if (!match.isPlayable()) continue;
             } else {
                 int offset = EcuTime.dayOffsetEcu(match.getKickoffIso(), now);
                 // 99 = sin fecha ISO válida: la agenda por defecto es la de hoy,
@@ -405,15 +426,28 @@ public class MainActivity extends AppCompatActivity
                     if (mode == MODE_TOMORROW && offset != 1) continue;
                     if (mode == MODE_YESTERDAY && offset != -1) continue;
                 }
+                // Calendario sin fuentes: solo se anuncia si AÚN NO EMPIEZA
+                // ("Fuentes al iniciar", los espejos publican 15-30 min antes).
+                // Un partido en juego o terminado sin stream no aporta nada:
+                // era la avalancha de cards "Sin fuentes". En "Ayer" sí se
+                // mantienen, porque esa pestaña es de resultados.
+                if (!match.isPlayable() && mode != MODE_YESTERDAY
+                        && info.estado != EcuTime.Estado.PROXIMO) {
+                    continue;
+                }
             }
             visible.add(match);
         }
+        // Primero lo que se puede ver; dentro de cada grupo se respeta el
+        // orden por estado/liga/hora que ya trae la agenda (sort estable).
+        Collections.sort(visible, PLAYABLE_FIRST);
 
         currentMatches = visible;
         matchAdapter.submitList(visible);
 
         int liveCount = 0;
         for (Match match : allMatches) {
+            if (!match.isPlayable()) continue;
             if (EcuTime.clasificar(match, now).estado == EcuTime.Estado.EN_VIVO) {
                 liveCount++;
             }
@@ -449,12 +483,22 @@ public class MainActivity extends AppCompatActivity
     }
 
     private void launchPlayer(Match match) {
+        if (match == null) return;
         String url = match.getUrl() == null ? "" : match.getUrl().trim();
         if (url.isEmpty()) {
             String slug = match.getSlug() == null ? "" : match.getSlug().trim();
             if (!slug.isEmpty()) {
                 url = "https://futbol-libre.app/match/" + slug;
             }
+        }
+        if (url.isEmpty() || !match.isPlayable()) {
+            // Card del calendario (ESPN) sin proveedor: no abrimos un
+            // reproductor vacío. Los espejos publican el enlace 15-30 min
+            // antes del inicio, así que basta con refrescar.
+            // (Literal: esta tarea no puede tocar res/values/strings.xml.)
+            Toast.makeText(this, "Fuentes al iniciar · refresca en unos minutos",
+                    Toast.LENGTH_SHORT).show();
+            return;
         }
         Intent intent = new Intent(this, PlayerActivity.class);
         intent.putExtra("match_url", url);
@@ -477,6 +521,9 @@ public class MainActivity extends AppCompatActivity
         long now = System.currentTimeMillis();
         int live = 0;
         for (Match match : allMatches) {
+            // Solo cuenta lo que se puede ver: el badge "En Vivo (18)" con 15
+            // partidos sin fuentes era la queja principal del QA.
+            if (!match.isPlayable()) continue;
             if (EcuTime.clasificar(match, now).estado == EcuTime.Estado.EN_VIVO) {
                 live++;
             }

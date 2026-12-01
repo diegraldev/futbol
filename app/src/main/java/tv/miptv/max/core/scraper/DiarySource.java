@@ -231,12 +231,17 @@ public final class DiarySource {
     /**
      * Embeds del evento como {@code "https://proveedor/1.php?stream=x|Nombre"}.
      * El sufijo tras {@code |} es la etiqueta visible del canal (lo usa la card).
+     *
+     * <p>Los embeds DRM ({@code /drm/...}) se dejan al final: ExoPlayer 1.8.1 no
+     * puede reproducirlos, y como {@link Match#getUrl()} sale del primer embed,
+     * un evento cuyo primer proveedor fuera DRM se abría con un enlace muerto.</p>
      */
     private static List<String> embeds(JSONObject attrs) {
-        List<String> out = new ArrayList<>();
+        List<String> plain = new ArrayList<>();
+        List<String> drm = new ArrayList<>();
         JSONObject embeds = attrs.optJSONObject("embeds");
         JSONArray list = embeds == null ? null : embeds.optJSONArray("data");
-        if (list == null) return out;
+        if (list == null) return plain;
         for (int i = 0; i < list.length(); i++) {
             JSONObject embed = list.optJSONObject(i);
             if (embed == null) continue;
@@ -247,9 +252,11 @@ public final class DiarySource {
             String url = decodeEmbed(iframe);
             if (url == null || url.isEmpty()) continue;
             String entry = name.isEmpty() ? url : url + "|" + name;
-            if (!out.contains(entry)) out.add(entry);
+            List<String> target = url.toLowerCase(Locale.US).contains("/drm/") ? drm : plain;
+            if (!target.contains(entry)) target.add(entry);
         }
-        return out;
+        plain.addAll(drm);
+        return plain;
     }
 
     /**

@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Reproductor a pantalla completa optimizado para Fire TV Stick 4K (720p/1080p, D-pad).
-     Z-order: vídeo -> OSD (auto-ocultable) -> tarjeta de estado/error (siempre encima). -->
+     Z-order: vídeo -> OSD (auto-ocultable) -> estado/error.
+     No hay barra de progreso de VOD: el contenido es siempre un directo.
+     El estado "● EN DIRECTO" vive SÓLO dentro del OSD: al ocultarse el OSD el
+     vídeo queda completamente limpio, sin ninguna insignia flotante encima. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
@@ -95,9 +98,36 @@
             android:paddingEnd="40dp"
             android:paddingBottom="24dp">
 
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/textOsdLive"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="● EN DIRECTO"
+                    android:textColor="#FF4D4D"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/textOsdLiveOffset"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:textColor="#B0B0B0"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
+            </LinearLayout>
+
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
                 android:text="Cambiar señal (← → y OK)"
                 android:textColor="#99FFFFFF"
                 android:textSize="12sp" />

@@ -162,12 +162,22 @@ public class MatchAdapter extends RecyclerView.Adapter<MatchAdapter.ViewHolder> 
     /**
      * Texto del pie: {@code ● 4 fuentes · ESPN · TNT Sports}.
      * Fuente única de verdad (también lo usa el hero card).
+     *
+     * <p>Si el partido todavía no tiene proveedor pero AÚN NO EMPIEZA, no se
+     * desanima al usuario con "Sin fuentes": los espejos publican el enlace
+     * 15-30 min antes del inicio, así que la card dice
+     * {@value #SOURCES_PENDING}. "Sin fuentes" queda solo para lo que ya
+     * empezó/terminó sin stream.</p>
      */
     public static String describeSources(Context ctx, Match match) {
         int count = match.getEffectiveSourceCount();
         String summary = match.getChannelSummary();
         String head;
         if (count <= 0) {
+            EcuTime.Info info = EcuTime.clasificar(match, System.currentTimeMillis());
+            if (info.estado == EcuTime.Estado.PROXIMO) {
+                return SOURCES_PENDING;
+            }
             head = ctx.getString(R.string.sources_none);
         } else if (count == 1) {
             head = ctx.getString(R.string.sources_summary_one);
@@ -179,6 +189,13 @@ public class MatchAdapter extends RecyclerView.Adapter<MatchAdapter.ViewHolder> 
         }
         return ctx.getString(R.string.sources_with_channels, head, summary.trim());
     }
+
+    /**
+     * Etiqueta de las cards del calendario que aún no tienen enlace. Va como
+     * literal porque el catálogo de strings ({@code res/values/strings.xml})
+     * queda fuera del alcance de este cambio.
+     */
+    static final String SOURCES_PENDING = "● Fuentes al iniciar";
 
     /** Animación de foco compartida por todos los adapters de la app. */
     static void applyTvFocusEffect(final View view) {

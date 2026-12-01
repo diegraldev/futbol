@@ -10,12 +10,15 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.text.Normalizer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -150,7 +153,160 @@ public final class AgendaScraper {
             "(?i)(leones de barranquilla|toros de sincelejo|vaqueros de monter[ií]a|"
                     + "caimanes de barranquilla|tigres de cartagena)");
 
+    // ------------------------------------------------------ catálogo curado
+    //
+    // Mi Fútbol TV solo muestra las competiciones que el usuario ve de verdad.
+    // Hasta el 1-dic-2026 la agenda pintaba TODO lo que publicaban las fuentes
+    // (copas de Chipre/Estonia/Holanda, National League inglesa, ligas
+    // femeninas y sub-20…): cientos de cards sin fuentes que enterraban los
+    // partidos jugables. El catálogo se cierra con dos capas:
+    //   1. El slug EXACTO de ESPN (`eng.1`, `esp.copa_del_rey`, …), que llega
+    //      en los enlaces del evento (`.../league/eng.1`).
+    //   2. Patrones de nombre para las agendas en español (DiarySource y
+    //      StreamxSource, que no publican slugs).
+    // Cualquier competición que no pase estas dos capas no llega a la UI.
+
+    /** Slugs de ESPN del catálogo curado (lista blanca, coincidencia exacta). */
+    private static final Set<String> ALLOWED_SLUGS = Collections.unmodifiableSet(
+            new HashSet<>(Arrays.asList(
+                    // Inglaterra: Premier League + copas domésticas
+                    "eng.1", "eng.fa", "eng.league_cup",
+                    // España
+                    "esp.1", "esp.copa_del_rey", "esp.super_cup",
+                    // Italia
+                    "ita.1", "ita.coppa_italia", "ita.super_cup",
+                    // Alemania
+                    "ger.1", "ger.dfb_pokal", "ger.super_cup",
+                    // Francia
+                    "fra.1", "fra.coupe_de_france", "fra.super_cup",
+                    // Competiciones europeas de clubes
+                    "uefa.champions", "uefa.europa", "uefa.europa.conf", "uefa.super_cup",
+                    // Américas
+                    "usa.1", "concacaf.leagues.cup",
+                    "conmebol.libertadores", "conmebol.sudamericana", "conmebol.recopa",
+                    "ecu.1", "arg.1", "arg.copa", "arg.copa_de_la_superliga",
+                    "arg.supercopa", "arg.trofeo_de_la_campeones",
+                    // Selecciones / FIFA
+                    "fifa.world", "conmebol.america", "uefa.euro", "uefa.euroq",
+                    "uefa.nations", "concacaf.nations.league", "concacaf.gold",
+                    "concacaf.gold_qual", "fifa.friendly", "global.finalissima")));
+
+    /**
+     * Familias de slug que cambian por confederación: las clasificatorias al
+     * Mundial ({@code fifa.worldq.uefa}, {@code .conmebol}, {@code .concacaf}…).
+     * {@code fifa.world} NO es prefijo: el Mundial U-17 ({@code fifa.world.u17})
+     * queda fuera por la lista exacta.
+     */
+    private static final String[] ALLOWED_SLUG_PREFIXES = {"fifa.worldq."};
+
+    /**
+     * Nombres de competición permitidos. Se aplican sobre el nombre
+     * normalizado (minúsculas y sin acentos), no sobre el slug, así que cubren
+     * tanto la agenda en español ("Copa de Alemania", "Liga Profesional") como
+     * los {@code altGameNote} ingleses de ESPN.
+     */
+    private static final Pattern ALLOWED_NAME = Pattern.compile(
+            "(?i)("
+                    // Inglaterra
+                    + "premier league|\\bepl\\b|fa cup|copa fa|carabao|efl cup|league cup|"
+                    + "copa de la liga inglesa|"
+                    // España e Italia
+                    + "laliga|la liga|copa del rey|supercopa de espana|supercopa espana|"
+                    + "serie a|coppa italia|copa de italia|copa italia|supercoppa|"
+                    + "supercopa de italia|"
+                    // Alemania y Francia
+                    + "bundesliga|dfb.?pokal|copa de alemania|dfb-?supercup|"
+                    + "supercopa de alemania|"
+                    + "ligue 1|coupe de france|copa de francia|trophee des champions|"
+                    + "supercopa de francia|"
+                    // UEFA
+                    + "champions league|liga de campeones|copa de europa|"
+                    + "europa league|liga europa|conference league|conferencia|"
+                    + "supercopa de europa|uefa super cup|"
+                    // Américas
+                    + "\\bmls\\b|major league soccer|leagues cup|mls cup|"
+                    + "ligapro|liga pro|serie a ecuador|copa ecuador|"
+                    + "liga profesional|primera division|torneo betano|copa argentina|"
+                    + "copa de la liga|copa de la superliga|"
+                    + "libertadores|sudamericana|recopa|"
+                    // Selecciones
+                    + "mundial|world cup|copa del mundo|eliminatorias|clasificatorias|"
+                    + "copa america|eurocopa|\\beuro\\b|uefa euro|nations league|"
+                    + "liga de naciones|gold cup|copa oro|amistos|friendly|fecha fifa|"
+                    + "finalissima"
+                    + ")");
+
+    /**
+     * Marcas que descartan un nombre aunque contenga una competición del
+     * catálogo: sub-17/20/23, femenino, reservas, filiales (II/B), segundas
+     * divisiones y ligas de otros países que usan el mismo nombre comercial
+     * ("Serie A" de Brasil, "Liga Profesional" de Bolivia…).
+     */
+    private static final Pattern EXCLUDED_NAME = Pattern.compile(
+            "(?i)("
+                    + "\\bw\\b|women|nwsl|wsl|femenil|femenin|feminin|"
+                    + "\\bu-?1[5-9]\\b|\\bu-?2[0-3]\\b|sub-?1[5-9]|sub-?2[0-3]|"
+                    + "juvenil|youth|academy|cantera|"
+                    + "reserve|reservas|\\bii\\b|\\bb\\b|next pro|"
+                    + "championship|league one|league two|national league|"
+                    + "premier league 2|serie b|serie c|serie d|"
+                    + "2\\.? ?bundesliga|bundesliga 2|ligue 2|segunda|smartbank|"
+                    + "expansion|ascenso|primera b|primera nacional|primera a|"
+                    + "brasil|brazil|brasileir|liga mx|mexican|"
+                    + "colombia|colombian|chile|chilen|peru|peruvian|uruguay|"
+                    + "paraguay|bolivia|venezuela|caribe|caribbean|"
+                    + "\\bafc\\b|\\bcaf\\b|"
+                    + "knvb|eredivisie|scottish|spfl|indian|super lig|"
+                    + "de clubes|clubes del mundo|club world|intercontinental"
+                    + ")");
+
     private AgendaScraper() {
+    }
+
+    /**
+     * ¿La competición pertenece al catálogo curado del usuario?
+     *
+     * @param liga     nombre visible de la competición (agenda en español)
+     * @param espnSlug slug exacto de ESPN ({@code eng.1}) o {@code null}/"" si
+     *                 la fuente no lo publica
+     */
+    public static boolean isAllowedCompetition(String liga, String espnSlug) {
+        String slug = normalizeSlug(espnSlug);
+        if (!slug.isEmpty()) {
+            if (ALLOWED_SLUGS.contains(slug)) return true;
+            for (String prefix : ALLOWED_SLUG_PREFIXES) {
+                if (slug.startsWith(prefix)) return true;
+            }
+            // La fuente SÍ dice de qué competición se trata y no está en el
+            // catálogo: se descarta aunque el nombre suene parecido.
+            return false;
+        }
+        String name = flat(liga);
+        if (name.isEmpty()) return false;
+        if (EXCLUDED_NAME.matcher(name).find()) return false;
+        return ALLOWED_NAME.matcher(name).find();
+    }
+
+    /** Minúsculas, sin acentos y con espacios simples (para comparar nombres). */
+    private static String flat(String value) {
+        if (value == null) return "";
+        String s = Normalizer.normalize(value, Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "");
+        s = s.toLowerCase(Locale.US).replace('&', ' ');
+        return WS.matcher(s).replaceAll(" ").trim();
+    }
+
+    /** "liga pro" como palabras completas (que no case con "liga profesional"). */
+    private static final Pattern LIGA_PRO_WORD =
+            Pattern.compile("(^|[^a-z0-9])liga pro([^a-z0-9]|$)");
+
+    /** Slug de ESPN en minúsculas y sin espacios; "" si no hay. */
+    private static String normalizeSlug(String slug) {
+        if (slug == null) return "";
+        String s = slug.trim().toLowerCase(Locale.US);
+        int query = s.indexOf('?');
+        if (query >= 0) s = s.substring(0, query);
+        return s;
     }
 
     /**
@@ -219,9 +375,16 @@ public final class AgendaScraper {
         if (l.contains("ligue 1") || l.contains("ligue1")) return 5;
         if (l.contains("libertadores") || l.contains("sudamericana") || l.contains("conmebol")) return 6;
         if (l.contains("argentina") || l.contains("liga profesional")) return 8;
+        if (l.contains("mls") || l.contains("major league soccer") || l.contains("leagues cup")) return 9;
+        if (l.contains("mundial") || l.contains("world cup") || l.contains("eliminatoria")
+                || l.contains("eurocopa") || l.contains("copa america")
+                || l.contains("nations") || l.contains("amistos")
+                || l.contains("finalissima") || l.contains("gold cup")) return 10;
         if (l.contains("brasil") || l.contains("brasileir") || l.contains("brasileirão")) return 9;
         if (l.contains("mexico") || l.contains("méxico") || l.contains("liga mx")) return 10;
-        if (l.contains("mundial") || l.contains("world cup") || l.contains("copa")) return 11;
+        // Copas domésticas (FA Cup, Copa del Rey, Coppa Italia…).
+        if (l.contains("copa") || l.contains("cup") || l.contains("pokal")
+                || l.contains("coupe")) return 11;
         return 12;
     }
 
@@ -333,14 +496,21 @@ public final class AgendaScraper {
         }
 
         List<Lane> lanes = new ArrayList<>();
+        final EspnWindow espn = new EspnWindow();
+        final long now = System.currentTimeMillis();
         lanes.add(new Lane("diario-json", new Callable<List<Match>>() {
             @Override public List<Match> call() {
                 return DiarySource.fetch();
             }
         }));
+        lanes.add(new Lane("streamx-agenda", new Callable<List<Match>>() {
+            @Override public List<Match> call() {
+                return StreamxSource.fetch();
+            }
+        }));
         lanes.add(new Lane("espn-agenda", new Callable<List<Match>>() {
             @Override public List<Match> call() {
-                return fetchEspnAgenda();
+                return espn.load(now);
             }
         }));
         for (final String url : urls) {
@@ -404,8 +574,9 @@ public final class AgendaScraper {
             pool.shutdownNow();
         }
         // Segunda opinión externa: corrige el corrimiento de +24 h de la fuente
-        // y sólo después se deduplica (el corrimiento unifica duplicados).
-        verifyWithEspn(all);
+        // (reutiliza el MISMO scoreboard que ya trajo la agenda de ESPN: 3
+        // peticiones por refresco en vez de 6) y sólo después se deduplica.
+        verifyWithEspn(all, espn.games());
         return deduplicate(all);
     }
 
@@ -473,17 +644,137 @@ public final class AgendaScraper {
         return filterFootball(result);
     }
 
-    /** Mi Fútbol TV = solo fútbol: descarta NBA/NHL/NFL/FIBA/béisbol/pádel/tenis… */
+    /** Mi Fútbol TV = solo fútbol y solo el catálogo curado del usuario. */
     static List<Match> filterFootball(List<Match> input) {
         List<Match> out = new ArrayList<>(input.size());
         for (Match match : input) {
-            if (isFootballEvent(match)) {
-                out.add(match);
-            } else {
+            if (!isFootballEvent(match)) {
                 Log.d(TAG, "Descartado (no fútbol): " + match.getLiga() + " · " + match.getTitle());
+                continue;
             }
+            if (!isAllowedCompetition(match.getLiga(), null)) {
+                Log.d(TAG, "Descartado (fuera del catálogo): " + match.getLiga()
+                        + " · " + match.getTitle());
+                continue;
+            }
+            match.setLiga(canonicalLeague(match.getLiga()));
+            out.add(match);
         }
         return out;
+    }
+
+    /**
+     * Filtra y ordena una lista ya construida. Se usa con la caché de
+     * {@code SharedPreferences}, que puede venir de una versión anterior con
+     * ligas fuera del catálogo (copas de Chipre, KNVB, femeninos…).
+     */
+    public static List<Match> filterCatalog(List<Match> matches) {
+        List<Match> out = filterFootball(matches == null ? new ArrayList<Match>() : matches);
+        sortByLeague(out);
+        return out;
+    }
+
+    /**
+     * Nombre canónico de cada competición del catálogo.
+     *
+     * <p>La misma copa llega como "Copa de Alemania" (agenda en español),
+     * "German Cup" (ESPN) y "DFB-Pokal" (slug de ESPN). Sin unificar, la card,
+     * el chip de liga y el orden por prestigio dependían de qué fuente hubiera
+     * ganado la fusión.</p>
+     */
+    static String canonicalLeague(String liga) {
+        String key = flat(liga);
+        if (key.isEmpty()) return liga;
+        // Inglaterra
+        if (key.contains("fa cup") || key.contains("copa fa")) return "FA Cup";
+        if (key.contains("carabao") || key.contains("efl cup")
+                || key.contains("league cup") || key.contains("copa de la liga inglesa")) {
+            return "EFL Cup";
+        }
+        if (key.contains("premier league") || key.contains("epl")) return "Premier League";
+        // España
+        if (key.contains("copa del rey")) return "Copa del Rey";
+        if (key.contains("supercopa de espana") || key.contains("supercopa espana")) {
+            return "Supercopa de España";
+        }
+        if (key.contains("laliga") || key.contains("la liga")) return "LaLiga";
+        // Italia
+        if (key.contains("coppa italia") || key.contains("copa de italia")
+                || key.contains("copa italia") || key.contains("italian cup")) {
+            return "Coppa Italia";
+        }
+        if (key.contains("supercoppa") || key.contains("supercopa de italia")) {
+            return "Supercoppa Italiana";
+        }
+        // Ecuador antes que "Serie A" (su liga se llama LigaPro Serie A) y
+        // antes que Argentina: "liga profesional" NO es "liga pro".
+        if (key.contains("ligapro") || LIGA_PRO_WORD.matcher(key).find()
+                || key.contains("serie a ecuador") || key.contains("copa ecuador")) {
+            return "LigaPro Ecuador";
+        }
+        if (key.contains("serie a")) return "Serie A";
+        // Alemania
+        if (key.contains("dfb") && key.contains("pokal")) return "DFB-Pokal";
+        if (key.contains("copa de alemania") || key.contains("german cup")) return "DFB-Pokal";
+        if (key.contains("dfb") && key.contains("supercup")) return "DFL-Supercup";
+        if (key.contains("supercopa de alemania")) return "DFL-Supercup";
+        if (key.contains("bundesliga")) return "Bundesliga";
+        // Francia
+        if (key.contains("coupe de france") || key.contains("copa de francia")
+                || key.contains("french cup")) {
+            return "Coupe de France";
+        }
+        if (key.contains("trophee des champions") || key.contains("supercopa de francia")) {
+            return "Trophée des Champions";
+        }
+        if (key.contains("ligue 1")) return "Ligue 1";
+        // Europa
+        if (key.contains("champions league") || key.contains("liga de campeones")) {
+            return "Champions League";
+        }
+        if (key.contains("europa league") || key.contains("liga europa")
+                || key.contains("europa league")) {
+            return "Europa League";
+        }
+        if (key.contains("conference league") || key.contains("conferencia")) {
+            return "Conference League";
+        }
+        if (key.contains("supercopa de europa") || key.contains("uefa super cup")) {
+            return "Supercopa de Europa";
+        }
+        // Américas
+        if (key.contains("leagues cup")) return "Leagues Cup";
+        if (key.contains("mls") || key.contains("major league soccer")) return "MLS";
+        if (key.contains("libertadores")) return "Copa Libertadores";
+        if (key.contains("sudamericana")) return "Copa Sudamericana";
+        if (key.contains("recopa")) return "Recopa Sudamericana";
+        if (key.contains("copa argentina")) return "Copa Argentina";
+        if (key.contains("copa de la liga") || key.contains("copa de la superliga")) {
+            return "Copa de la Liga";
+        }
+        if (key.contains("liga profesional") || key.contains("argentina")) {
+            return "Liga Profesional";
+        }
+        // Selecciones
+        if (key.contains("eliminatoria") || key.contains("clasificatoria")
+                || key.contains("world cup qualifying")) {
+            return "Eliminatorias Mundial";
+        }
+        if (key.contains("mundial") || key.contains("world cup")) return "Mundial";
+        if (key.contains("copa america")) return "Copa América";
+        if (key.contains("eurocopa") || key.contains("uefa euro")
+                || key.contains("euro ")) {
+            return "Eurocopa";
+        }
+        if (key.contains("nations league") || key.contains("liga de naciones")) {
+            return "Nations League";
+        }
+        if (key.contains("gold cup") || key.contains("copa oro")) return "Gold Cup";
+        if (key.contains("finalissima")) return "Finalissima";
+        if (key.contains("amistos") || key.contains("friendly")) {
+            return "Amistoso Internacional";
+        }
+        return liga;
     }
 
     static boolean isFootballEvent(Match match) {
@@ -747,60 +1038,122 @@ public final class AgendaScraper {
         }
     }
 
+    /**
+     * Fusiona las tarjetas que describen el MISMO partido.
+     *
+     * <p>Antes la clave era {@code local|visitante|día}: en cuanto una fuente
+     * invertía el orden ("Ipswich Town at Coventry City") o usaba otro nombre
+     * ("Bayern München" vs "Bayern Munich", "Borussia M'gladbach" vs
+     * "Borussia Mönchengladbach") el partido con stream de {@link DiarySource}
+     * y el de ESPN entraban como DOS cards: una jugable y otra "Sin fuentes".
+     * Ahora la comparación es difusa (equipos parecidos + hasta 6 h de
+     * diferencia) y la card final conserva las fuentes de un lado y la hora
+     * exacta/estado del otro.</p>
+     */
     private static List<Match> deduplicate(List<Match> input) {
         List<Match> out = new ArrayList<>();
-        Map<String, Match> seen = new LinkedHashMap<>();
         for (Match match : input) {
-            String key = matchKey(match);
-            Match existing = seen.get(key);
-            if (existing == null) {
-                seen.put(key, match);
+            int index = indexOfSame(out, match);
+            if (index < 0) {
                 out.add(match);
                 continue;
             }
-            // Tarjeta repetida del mismo partido: nos quedamos con el inicio más
-            // temprano (es el que trae la fecha verdadera) y unimos sus fuentes.
-            Match keep = existing;
-            Match drop = match;
-            long a = kickoffMs(existing);
-            long b = kickoffMs(match);
-            if (b > 0 && (a <= 0 || b < a)) {
-                keep = match;
-                drop = existing;
-                int index = out.indexOf(existing);
-                if (index >= 0) out.set(index, match);
-                seen.put(key, match);
-            }
-            if (drop.getExpiresAtMs() > 0
-                    && (keep.getExpiresAtMs() <= 0
-                    || drop.getExpiresAtMs() < keep.getExpiresAtMs())) {
-                keep.setExpiresAtMs(drop.getExpiresAtMs());
-            }
-            if (drop.isFinalizado()) keep.setFinalizado(true);
-            for (String link : drop.getLinks()) {
-                keep.addLink(link);
-            }
-            if (keep.getSourceCount() <= 0 && drop.getSourceCount() > 0) {
-                keep.setSourceCount(drop.getSourceCount());
-            }
-            if (keep.getKickoffIso().isEmpty() && !drop.getKickoffIso().isEmpty()) {
-                keep.setKickoffIso(drop.getKickoffIso());
-                keep.setHora(drop.getHora());
-            }
+            Match existing = out.get(index);
+            // Manda la tarjeta que sí tiene proveedores: conservamos sus links
+            // y el enlace que abre el reproductor.
+            boolean keepNew = match.isPlayable() && !existing.isPlayable();
+            Match keep = keepNew ? match : existing;
+            Match drop = keepNew ? existing : match;
+            mergeInto(keep, drop);
+            if (keepNew) out.set(index, match);
         }
         return out;
     }
 
+    /** Índice del partido ya listado que corresponde a {@code match}, o -1. */
+    private static int indexOfSame(List<Match> seen, Match match) {
+        for (int i = 0; i < seen.size(); i++) {
+            if (sameMatch(seen.get(i), match)) return i;
+        }
+        return -1;
+    }
+
+    /** Inicio del partido en ms, o {@code 0} si la tarjeta no trae fecha ISO. */
+    private static long startMs(Match match) {
+        long ms = EcuTime.parseIso(match.getKickoffIso());
+        return ms < 0 ? 0L : ms;
+    }
+
     /**
-     * Clave de identidad de un partido: equipos normalizados + día UTC.
-     * Antes se usaba la hora tal cual, así que "Casa Pia vs Sporting Braga" y
-     * "Casa Pia vs Sporting de Braga" (mismo partido, dos tarjetas) no se
-     * fusionaban nunca.
+     * ¿Dos tarjetas hablan del mismo partido? Exige equipos claramente
+     * parecidos (en el mismo orden o cruzados) y horas compatibles: con más de
+     * 6 h de diferencia son partidos distintos del mismo día.
      */
-    private static String matchKey(Match match) {
-        long iso = EcuTime.parseIso(match.getKickoffIso());
-        String day = iso > 0 ? EcuTime.fechaUtc(iso) : match.getHora();
-        return normTeam(match.getLocal()) + "|" + normTeam(match.getVisitante()) + "|" + day;
+    private static boolean sameMatch(Match a, Match b) {
+        long ta = startMs(a);
+        long tb = startMs(b);
+        if (ta > 0 && tb > 0) {
+            if (Math.abs(ta - tb) > ESPN_MAX_REFINE_MS) return false;
+        } else {
+            // Sin hora ISO en alguno: exigimos la misma hora de pared.
+            String ha = a.getHora() == null ? "" : a.getHora().trim();
+            String hb = b.getHora() == null ? "" : b.getHora().trim();
+            if (!ha.isEmpty() && !hb.isEmpty() && !ha.equals(hb)) return false;
+        }
+        double straight = Math.min(
+                teamSim(normTeam(a.getLocal()), normTeam(b.getLocal())),
+                teamSim(normTeam(a.getVisitante()), normTeam(b.getVisitante())));
+        double crossed = Math.min(
+                teamSim(normTeam(a.getLocal()), normTeam(b.getVisitante())),
+                teamSim(normTeam(a.getVisitante()), normTeam(b.getLocal())));
+        return Math.max(straight, crossed) >= 0.8d;
+    }
+
+    /** Vuelca en {@code keep} los datos que aporta {@code drop}. */
+    private static void mergeInto(Match keep, Match drop) {
+        for (String link : drop.getLinks()) {
+            keep.addLink(link);
+        }
+        if (keep.getSourceCount() <= 0 && drop.getSourceCount() > 0) {
+            keep.setSourceCount(drop.getSourceCount());
+        }
+        if ((keep.getUrl() == null || keep.getUrl().isEmpty())
+                && drop.getUrl() != null && !drop.getUrl().isEmpty()) {
+            keep.setUrl(drop.getUrl());
+        }
+        if (drop.getExpiresAtMs() > 0
+                && (keep.getExpiresAtMs() <= 0 || drop.getExpiresAtMs() < keep.getExpiresAtMs())) {
+            keep.setExpiresAtMs(drop.getExpiresAtMs());
+        }
+        if (drop.isFinalizado()) keep.setFinalizado(true);
+        // Hora: la exacta de ESPN manda sobre la estimada de la agenda.
+        boolean dropIsEspn = isEspnCard(drop);
+        long keepStart = startMs(keep);
+        long dropStart = startMs(drop);
+        if (keepStart <= 0 && dropStart > 0) {
+            keep.setKickoffIso(drop.getKickoffIso());
+            keep.setHora(drop.getHora());
+        } else if (dropIsEspn && dropStart > 0 && dropStart != keepStart
+                && Math.abs(dropStart - keepStart) <= ESPN_MAX_REFINE_MS) {
+            keep.setKickoffIso(drop.getKickoffIso());
+            keep.setHora(drop.getHora());
+        }
+        // Nombre de competición: preferimos el que no sea genérico.
+        String keepLiga = keep.getLiga() == null ? "" : keep.getLiga().trim();
+        String dropLiga = drop.getLiga() == null ? "" : drop.getLiga().trim();
+        if ((keepLiga.isEmpty() || "futbol".equals(flat(keepLiga))) && !dropLiga.isEmpty()) {
+            keep.setLiga(dropLiga);
+        }
+        if ((keep.getPais() == null || keep.getPais().isEmpty())
+                && drop.getPais() != null && !drop.getPais().isEmpty()) {
+            keep.setPais(drop.getPais());
+        }
+    }
+
+    /** {@code true} si la tarjeta viene del calendario de ESPN (sin streams). */
+    private static boolean isEspnCard(Match match) {
+        String id = match.getId() == null ? "" : match.getId();
+        return id.startsWith("espn-");
     }
 
     // ------------------------------------------------- verificación con ESPN
@@ -839,43 +1192,18 @@ public final class AgendaScraper {
     /**
      * Corrige fecha/estado de los partidos con la verdad de ESPN.
      *
-     * <p>Se consultan tres días UTC alrededor de "ahora - 12 h" porque el día
+     * <p>Se reutiliza el scoreboard de ayer/hoy/mañana que ya descargó
+     * {@link EspnWindow}: antes se pedía dos veces (6 peticiones por refresco en
+     * un Fire TV de 1,5 GB) y ahora son tres.</p>
+     *
+     * <p>Se usan tres días UTC alrededor de "ahora - 12 h" porque el día
      * calendario UTC no coincide con el de Ecuador: a partir de las 19:00 (UTC-5)
      * en UTC ya es mañana. Con un solo día se quedaban sin corregir justo los
      * partidos del día anterior, que es el caso que nos ocupa.</p>
-     *
-     * <p>Cualquier fallo de red se ignora sin afectar al scraping.</p>
      */
-    private static void verifyWithEspn(List<Match> matches) {
+    private static void verifyWithEspn(List<Match> matches, List<EspnGame> games) {
         if (matches == null || matches.isEmpty()) return;
-        long now = System.currentTimeMillis();
-        long base = now - 12L * 60L * 60L * 1000L;
-        final long[] instants = {
-                base - 24L * 60L * 60L * 1000L,
-                base,
-                base + 24L * 60L * 60L * 1000L
-        };
-
-        List<EspnGame> games = new ArrayList<>();
-        ExecutorService pool = Executors.newFixedThreadPool(3);
-        try {
-            List<Future<List<EspnGame>>> futures = new ArrayList<>(instants.length);
-            for (final long instant : instants) {
-                futures.add(pool.submit(new Callable<List<EspnGame>>() {
-                    @Override public List<EspnGame> call() { return fetchEspn(instant); }
-                }));
-            }
-            for (Future<List<EspnGame>> future : futures) {
-                try {
-                    games.addAll(future.get(PER_SOURCE_TIMEOUT_MS, TimeUnit.MILLISECONDS));
-                } catch (Exception ignored) {
-                    future.cancel(true);
-                }
-            }
-        } finally {
-            pool.shutdownNow();
-        }
-        if (games.isEmpty()) {
+        if (games == null || games.isEmpty()) {
             Log.w(TAG, "ESPN sin datos: se mantiene la hora de la fuente");
             return;
         }
@@ -894,10 +1222,13 @@ public final class AgendaScraper {
             for (EspnGame game : games) {
                 long distance = Math.abs(game.startMs - claimed);
                 if (distance > ESPN_MAX_DISTANCE_MS) continue;
-                double straight = (teamSim(local, game.homeKey)
-                        + teamSim(visitante, game.awayKey)) / 2d;
-                double crossed = (teamSim(local, game.awayKey)
-                        + teamSim(visitante, game.homeKey)) / 2d;
+                // Ambos equipos deben coincidir (no basta el promedio): un
+                // falso positivo aquí marcaría un partido legítimo como
+                // FINALIZADO.
+                double straight = Math.min(teamSim(local, game.homeKey),
+                        teamSim(visitante, game.awayKey));
+                double crossed = Math.min(teamSim(local, game.awayKey),
+                        teamSim(visitante, game.homeKey));
                 double score = Math.max(straight, crossed);
                 if (score < 0.8d) continue;
                 if (score > bestScore || (score == bestScore && distance < bestDistance)) {
@@ -983,8 +1314,22 @@ public final class AgendaScraper {
                 }
                 if (home == null || away == null) continue;
 
+                String slug = espnSlugFromEvent(event);
+                String league = espnLeagueName(slug, competition, event);
+                // Catálogo curado: una copa de Chipre o la National League
+                // inglesa ni siquiera entra en la agenda. Se comprueba el
+                // nombre CRUDO además del traducido para no perder las marcas
+                // que descartan (femenino, sub-17…) al traducir.
+                String rawLeague = competition.optString("altGameNote", "").trim();
+                if ((!rawLeague.isEmpty() && !isAllowedCompetition(rawLeague, slug))
+                        || !isAllowedCompetition(league, slug)) {
+                    Log.d(TAG, "ESPN descartado (fuera del catálogo): " + league
+                            + " [" + slug + "] " + away + " @ " + home);
+                    continue;
+                }
+
                 games.add(new EspnGame(event.optString("id", ""), home, away,
-                        espnLeague(competition, event), start, finished));
+                        league, start, finished));
             }
         } catch (Throwable t) {
             Log.w(TAG, "ESPN no disponible (" + day + "): " + t.getMessage());
@@ -993,9 +1338,101 @@ public final class AgendaScraper {
     }
 
     /**
-     * Nombre legible de la competición. ESPN no lo pone en el scoreboard "all":
-     * viene como {@code altGameNote} ("Copa del Rey, Second Round") o, si falta,
-     * en el slug de temporada ("2026-27-english-premier-league").
+     * Slug de liga de ESPN ({@code eng.1}, {@code esp.copa_del_rey}…).
+     *
+     * <p>{@code /soccer/all/scoreboard} no expone {@code competitions[].league},
+     * pero <b>sí</b> incrusta el slug en los enlaces del evento
+     * ({@code .../team-stats/_/gameId/401879221/league/eng.1}), y es el dato
+     * fiable: {@code season.slug} solo trae la ronda ("second-round") o un
+     * identificador propio ("2026-27-english-premier-league").</p>
+     */
+    private static String espnSlugFromEvent(JSONObject event) {
+        if (event == null) return "";
+        JSONArray links = event.optJSONArray("links");
+        if (links != null) {
+            for (int i = 0; i < links.length(); i++) {
+                JSONObject link = links.optJSONObject(i);
+                if (link == null) continue;
+                Matcher m = ESPN_LEAGUE_IN_LINK.matcher(link.optString("href", ""));
+                if (m.find()) return normalizeSlug(m.group(1));
+            }
+        }
+        return "";
+    }
+
+    /** {@code ".../league/eng.1"} -> {@code eng.1}. */
+    private static final Pattern ESPN_LEAGUE_IN_LINK =
+            Pattern.compile("/league/([a-z0-9_.\\-]+)");
+
+    /** Slugs curados -> nombre limpio en español (el que pinta la card). */
+    private static final Map<String, String> LEAGUE_NAMES = buildLeagueNames();
+
+    private static Map<String, String> buildLeagueNames() {
+        Map<String, String> m = new LinkedHashMap<>();
+        // Inglaterra
+        m.put("eng.1", "Premier League");
+        m.put("eng.fa", "FA Cup");
+        m.put("eng.league_cup", "EFL Cup");
+        // España
+        m.put("esp.1", "LaLiga");
+        m.put("esp.copa_del_rey", "Copa del Rey");
+        m.put("esp.super_cup", "Supercopa de España");
+        // Italia
+        m.put("ita.1", "Serie A");
+        m.put("ita.coppa_italia", "Coppa Italia");
+        m.put("ita.super_cup", "Supercoppa Italiana");
+        // Alemania
+        m.put("ger.1", "Bundesliga");
+        m.put("ger.dfb_pokal", "DFB-Pokal");
+        m.put("ger.super_cup", "DFL-Supercup");
+        // Francia
+        m.put("fra.1", "Ligue 1");
+        m.put("fra.coupe_de_france", "Coupe de France");
+        m.put("fra.super_cup", "Trophée des Champions");
+        // Europa
+        m.put("uefa.champions", "Champions League");
+        m.put("uefa.europa", "Europa League");
+        m.put("uefa.europa.conf", "Conference League");
+        m.put("uefa.super_cup", "Supercopa de Europa");
+        // Américas
+        m.put("usa.1", "MLS");
+        m.put("concacaf.leagues.cup", "Leagues Cup");
+        m.put("conmebol.libertadores", "Copa Libertadores");
+        m.put("conmebol.sudamericana", "Copa Sudamericana");
+        m.put("conmebol.recopa", "Recopa Sudamericana");
+        m.put("ecu.1", "LigaPro Ecuador");
+        m.put("arg.1", "Liga Profesional");
+        m.put("arg.copa", "Copa Argentina");
+        m.put("arg.copa_de_la_superliga", "Copa de la Liga");
+        m.put("arg.supercopa", "Supercopa Argentina");
+        m.put("arg.trofeo_de_la_campeones", "Trofeo de Campeones");
+        // Selecciones / FIFA
+        m.put("fifa.world", "Mundial");
+        m.put("conmebol.america", "Copa América");
+        m.put("uefa.euro", "Eurocopa");
+        m.put("uefa.euroq", "Clasificación Eurocopa");
+        m.put("uefa.nations", "Nations League");
+        m.put("concacaf.nations.league", "Nations League CONCACAF");
+        m.put("concacaf.gold", "Gold Cup");
+        m.put("concacaf.gold_qual", "Clasificación Gold Cup");
+        m.put("fifa.friendly", "Amistoso Internacional");
+        m.put("global.finalissima", "Finalissima");
+        return Collections.unmodifiableMap(m);
+    }
+
+    /** Nombre limpio de la competición: mapa por slug y, si falta, ESPN. */
+    private static String espnLeagueName(String slug, JSONObject competition, JSONObject event) {
+        String mapped = LEAGUE_NAMES.get(normalizeSlug(slug));
+        if (mapped != null) return mapped;
+        String key = normalizeSlug(slug);
+        if (key.startsWith("fifa.worldq.")) return "Eliminatorias Mundial";
+        return espnLeague(competition, event);
+    }
+
+    /**
+     * Nombre legible de la competición cuando ESPN no da un slug conocido:
+     * viene como {@code altGameNote} ("Copa del Rey, Second Round") o, si
+     * falta, en el slug de temporada ("2026-27-english-premier-league").
      *
      * <p>Ojo: en las rondas aisladas el slug de temporada es <em>solo</em> la
      * ronda ("second-round", "playoff-phase---second-round"), así que un slug
@@ -1049,8 +1486,12 @@ public final class AgendaScraper {
     /** Traduce al español las competiciones que más se ven por aquí. */
     private static String translateLeague(String name) {
         String key = name.toLowerCase(Locale.US);
+        // El marcador de plantel se conserva: si se pierde, un Mundial
+        // femenino o sub-17 pasaría el filtro del catálogo.
+        String suffix = "";
+        if (key.contains("women") || key.contains("femenin")) suffix = " Femenino";
         if (key.contains("wwcq") || key.contains("women's world cup qualifiers")) {
-            return "Eliminatorias Mundial Femenino";
+            return "Eliminatorias Mundial" + suffix;
         }
         if (key.contains("english premier")) return "Premier League";
         if (key.contains("spanish laliga") || key.contains("la liga")) return "LaLiga";
@@ -1069,8 +1510,13 @@ public final class AgendaScraper {
         if (key.contains("argentine") || key.contains("argentina")) return "Liga Profesional";
         if (key.contains("chilean") || key.contains("chile")) return "Liga Chile";
         if (key.contains("peruvian") || key.contains("peru")) return "Liga 1 Perú";
-        if (key.contains("world-cup-qualifiers") || key.contains("world cup qualifiers")) {
-            return "Eliminatorias Mundial";
+        if (key.contains("world-cup-qualifiers") || key.contains("world cup qualifiers")
+                || key.contains("eliminatorias") || key.contains("clasificatorias")) {
+            return "Eliminatorias Mundial" + suffix;
+        }
+        if (key.contains("world cup") || key.contains("copa del mundo")
+                || key.contains("mundial")) {
+            return "Mundial" + suffix;
         }
         if (key.contains("fifa")) return "FIFA";
         return name;
@@ -1082,45 +1528,65 @@ public final class AgendaScraper {
      * Los partidos llegan sin streams (no hay proveedor para todos), pero
      * garantizan que la app nunca muestre "Sin conexión" con internet.
      */
-    private static List<Match> fetchEspnAgenda() {
-        final long now = System.currentTimeMillis();
-        final long day = 24L * 60L * 60L * 1000L;
-        final long[] instants = {now - day, now, now + day};
-        List<EspnGame> games = new ArrayList<>();
-        ExecutorService pool = Executors.newFixedThreadPool(instants.length);
-        try {
-            List<Future<List<EspnGame>>> futures = new ArrayList<>(instants.length);
-            for (final long instant : instants) {
-                futures.add(pool.submit(new Callable<List<EspnGame>>() {
-                    @Override public List<EspnGame> call() { return fetchEspn(instant); }
-                }));
-            }
-            for (Future<List<EspnGame>> future : futures) {
-                try {
-                    games.addAll(future.get(PER_SOURCE_TIMEOUT_MS, TimeUnit.MILLISECONDS));
-                } catch (Exception ignored) {
-                    future.cancel(true);
+    /**
+     * Scoreboard de ESPN de ayer/hoy/mañana, descargado UNA vez por refresco y
+     * compartido entre la agenda (calendario) y la verificación de estado.
+     *
+     * <p>Es {@code final} y se llena dentro de un carril del pool; el hilo
+     * principal solo lee {@link #games()} después de que el future termine, así
+     * que la sincronización explícita sobra pero se deja por claridad.</p>
+     */
+    private static final class EspnWindow {
+        private final List<EspnGame> games = new ArrayList<>();
+
+        List<Match> load(long nowMs) {
+            final long now = nowMs > 0 ? nowMs : System.currentTimeMillis();
+            final long day = 24L * 60L * 60L * 1000L;
+            final long[] instants = {now - day, now, now + day};
+            List<EspnGame> fetched = new ArrayList<>();
+            ExecutorService pool = Executors.newFixedThreadPool(instants.length);
+            try {
+                List<Future<List<EspnGame>>> futures = new ArrayList<>(instants.length);
+                for (final long instant : instants) {
+                    futures.add(pool.submit(new Callable<List<EspnGame>>() {
+                        @Override public List<EspnGame> call() { return fetchEspn(instant); }
+                    }));
                 }
+                for (Future<List<EspnGame>> future : futures) {
+                    try {
+                        fetched.addAll(future.get(PER_SOURCE_TIMEOUT_MS, TimeUnit.MILLISECONDS));
+                    } catch (Exception ignored) {
+                        future.cancel(true);
+                    }
+                }
+            } finally {
+                pool.shutdownNow();
             }
-        } finally {
-            pool.shutdownNow();
+
+            games.clear();
+            games.addAll(fetched);
+
+            List<Match> matches = new ArrayList<>(games.size());
+            for (EspnGame game : games) {
+                Match match = new Match();
+                match.setId("espn-" + (game.id.isEmpty()
+                        ? Integer.toHexString((game.home + game.away + game.league).hashCode())
+                        : game.id));
+                match.setLiga(game.league);
+                match.setLocal(game.home);
+                match.setVisitante(game.away);
+                match.setKickoffIso(EcuTime.isoUtc(game.startMs));
+                match.setHora(EcuTime.horaEcu(game.startMs));
+                match.setFinalizado(game.finished);
+                matches.add(match);
+            }
+            Log.i(TAG, "ESPN agenda: " + matches.size() + " partidos del catálogo");
+            return matches;
         }
 
-        List<Match> matches = new ArrayList<>(games.size());
-        for (EspnGame game : games) {
-            Match match = new Match();
-            match.setId("espn-" + (game.id.isEmpty()
-                    ? Integer.toHexString((game.home + game.away).hashCode()) : game.id));
-            match.setLiga(game.league);
-            match.setLocal(game.home);
-            match.setVisitante(game.away);
-            match.setKickoffIso(EcuTime.isoUtc(game.startMs));
-            match.setHora(EcuTime.horaEcu(game.startMs));
-            match.setFinalizado(game.finished);
-            matches.add(match);
+        List<EspnGame> games() {
+            return games;
         }
-        Log.i(TAG, "ESPN agenda: " + matches.size() + " partidos");
-        return filterFootball(matches);
     }
 
     /** Normaliza un nombre de equipo: sin acentos, sin clubes ni puntuación. */
@@ -1136,10 +1602,37 @@ public final class AgendaScraper {
         for (String token : s.split(" ")) {
             if (NON_SIGNIFICANT.contains(token)) continue;
             if (token.length() <= 1) continue;
+            String alias = TEAM_ALIASES.get(token);
+            String value = alias == null ? token : alias;
+            if (value.isEmpty()) continue;
             if (sb.length() > 0) sb.append(' ');
-            sb.append(token);
+            sb.append(value);
         }
         return sb.length() > 0 ? sb.toString() : s;
+    }
+
+    /**
+     * Variantes del MISMO equipo entre la agenda en español y el nombre oficial
+     * de ESPN. Sin esto "Bayern München" y "Bayern Munich" eran dos partidos
+     * distintos: uno con stream y otro "Sin fuentes".
+     */
+    private static final Map<String, String> TEAM_ALIASES = buildTeamAliases();
+
+    private static Map<String, String> buildTeamAliases() {
+        Map<String, String> m = new LinkedHashMap<>();
+        m.put("munchen", "munich");
+        m.put("monchengladbach", "gladbach");
+        m.put("milano", "milan");
+        m.put("internazionale", "inter");
+        m.put("torino", "turin");
+        m.put("koln", "cologne");
+        m.put("genova", "genoa");
+        m.put("lisboa", "lisbon");
+        m.put("wien", "vienna");
+        m.put("wolves", "wolverhampton");
+        m.put("spurs", "tottenham");
+        m.put("marseille", "marsella");
+        return Collections.unmodifiableMap(m);
     }
 
     /** Palabras de relleno que aparecen en un nombre sí y en la otra fuente no. */
@@ -1149,8 +1642,9 @@ public final class AgendaScraper {
 
     /**
      * 0..1: cuánto se parecen dos nombres de equipo. Sólo devuelve ≥ 0,8 con
-     * evidencia fuerte (iguales, uno contenido en el otro o prefijo), porque un
-     * falso positivo aquí marcaría un partido legítimo como FINALIZADO.
+     * evidencia fuerte (iguales, uno contenido en el otro, prefijo/sufijo o
+     * alta similitud de bigramas), porque un falso positivo aquí fusionaría dos
+     * partidos distintos o marcaría como FINALIZADO uno que no lo está.
      */
     private static double teamSim(String a, String b) {
         if (a.isEmpty() || b.isEmpty()) return 0d;
@@ -1163,23 +1657,50 @@ public final class AgendaScraper {
         if (!ta.isEmpty() && !tb.isEmpty()) {
             if (ta.equals(tb)) return 0.95d;
             if (ta.containsAll(tb) || tb.containsAll(ta)) return 0.9d;
-            if (prefixMatch(ta, tb)) return 0.8d;
+            if (prefixMatch(ta, tb)) return 0.85d;
+            // Último recurso: "borussia m gladbach" vs "borussia monchengladbach"
+            // o "bayern munchen" vs "bayern munchen" escritos distinto.
+            if (dice(a, b) >= 0.82d) return 0.8d;
             return 0d;
         }
         // Un nombre es demasiado corto para tener núcleo ("Lyon", "Braga").
         return prefixMatch(tokens(a, 4), tokens(b, 4)) ? 0.8d : 0d;
     }
 
+    /** Igualdad parcial: prefijo/sufijo compartido ("gladbach" ~ "monchengladbach"). */
     private static boolean prefixMatch(List<String> xs, List<String> ys) {
         for (String x : xs) {
             for (String y : ys) {
                 if (x.equals(y)) continue; // ya cubierto por igualdad/subconjunto
-                if (x.length() >= 4 && y.length() >= 4 && (x.startsWith(y) || y.startsWith(x))) {
+                if (x.length() >= 4 && y.length() >= 4
+                        && (x.startsWith(y) || y.startsWith(x)
+                        || x.endsWith(y) || y.endsWith(x))) {
                     return true;
                 }
             }
         }
         return false;
+    }
+
+    /** Coeficiente de Dice sobre bigramas (0..1) de dos cadenas normalizadas. */
+    private static double dice(String a, String b) {
+        if (a.length() < 2 || b.length() < 2) return 0d;
+        java.util.Map<String, Integer> counts = new LinkedHashMap<>();
+        for (int i = 0; i < a.length() - 1; i++) {
+            String bigram = a.substring(i, i + 2);
+            Integer current = counts.get(bigram);
+            counts.put(bigram, current == null ? 1 : current + 1);
+        }
+        int shared = 0;
+        for (int i = 0; i < b.length() - 1; i++) {
+            String bigram = b.substring(i, i + 2);
+            Integer current = counts.get(bigram);
+            if (current != null && current > 0) {
+                shared++;
+                counts.put(bigram, current - 1);
+            }
+        }
+        return (2.0d * shared) / ((a.length() - 1) + (b.length() - 1));
     }
 
     private static List<String> tokens(String value, int minLength) {
