@@ -41,22 +41,24 @@ public final class AgendaScraper {
     private static final String TAG = "AgendaScraper";
 
     /**
-     * Fuentes verificadas vivas el 30-nov-2026 (curl + foros).
-     * Las antiguas (pelotalibres.net, futbollibre.kim, futbol-libres.su,
-     * futbollibrex.net) fueron incautadas o murieron: se descartan.
-     * #1 futbol-libre.app es la única con agenda real server-side + API de playback.
+     * Fuentes HTML adicionales (configurables desde la app). <b>Vacío a
+     * propósito</b>: el 1-dic-2026 {@code futbol-libre.app} pasó a NXDOMAIN
+     * global (verificado con 1.1.1.1/8.8.8.8 y desde el propio Fire TV), así que
+     * raspar su HTML solo añadía dos fallos de DNS por refresco. La agenda real
+     * ya no vive en HTML: {@link DiarySource} la pide al JSON público de los
+     * espejos vivos y ESPN rellena el calendario completo (ver más abajo).
      *
-     * <p>QA 30-nov: {@code rojadirecta.st}, {@code tvrojadirecta.info},
-     * {@code pirlotv.la} y {@code alangulotv.cx} devolvían 0 partidos jugables
-     * (sin horarios o sin reproductor) y solo añadían ~4 fetches de latencia por
-     * refresco, así que se eliminan (docs/SOURCES_DEEP_RESEARCH.md §5.4).</p>
+     * <p>El campo se mantiene porque el diálogo "Fuentes" lo usa como valor por
+     * defecto; si algún día hay una agenda HTML viva, basta con añadirla aquí o
+     * guardarla desde la app.</p>
      */
-    public static final String[] DEFAULT_SOURCES = {
-            "https://futbol-libre.app/futbollibre",
-            "https://futbol-libre.app/agenda"
-    };
+    public static final String[] DEFAULT_SOURCES = {};
 
-    /** API de playback de futbol-libre.app: slug -> URL real del embed. */
+    /**
+     * Espejo histórico de la API de playback de futbol-libre.app. El dominio
+     * murió, así que {@link #resolvePlaybackUrl(String)} queda como
+     * compatibilidad para instalaciones antiguas con enlaces guardados.
+     */
     private static final String FL_PLAYBACK =
             "https://futbol-libre.app/api/direct-playback.php?type=channel&slug=%s&server=4";
 
@@ -290,43 +292,81 @@ public final class AgendaScraper {
     /**
      * Descarga todas las fuentes en paralelo y fusiona los partidos.
      * Deduplica por título + hora de inicio.
+     *
+     * <p>Desde el 1-dic-2026 la agenda tiene tres carriles independientes que se
+     * ejecutan a la vez:</p>
+     * <ol>
+     *   <li>{@link DiarySource}: JSON público de los espejos vivos. Es el único
+     *       que trae <em>embeds jugables</em> por partido.</li>
+     *   <li>ESPN (scoreboard): calendario completo del día con horas reales.
+     *       No trae streams, pero garantiza que la agenda nunca quede vacía
+     *       mientras haya internet.</li>
+     *   <li>Fuentes HTML configuradas por el usuario (si las hay).</li>
+     * </ol>
      */
     public static List<Match> scrapeAll() {
         return scrapeAll(DEFAULT_SOURCES);
     }
 
+    /** Un carril de scraping: etiqueta para el log + el trabajo en sí. */
+    private static final class Lane {
+        final String label;
+        final Callable<List<Match>> body;
+
+        Lane(String label, Callable<List<Match>> body) {
+            this.label = label;
+            this.body = body;
+        }
+    }
+
     public static List<Match> scrapeAll(String[] sources) {
         final List<Match> all = new ArrayList<>();
-        if (sources == null || sources.length == 0) {
-            return all;
-        }
-
         List<String> urls = new ArrayList<>();
-        for (String source : sources) {
-            if (source == null) continue;
-            String url = source.trim();
-            if (!url.isEmpty() && !urls.contains(url)) {
-                urls.add(url);
+        if (sources != null) {
+            for (String source : sources) {
+                if (source == null) continue;
+                String url = source.trim();
+                if (!url.isEmpty() && !urls.contains(url)) {
+                    urls.add(url);
+                }
             }
         }
-        if (urls.isEmpty()) {
-            return all;
+
+        List<Lane> lanes = new ArrayList<>();
+        lanes.add(new Lane("diario-json", new Callable<List<Match>>() {
+            @Override public List<Match> call() {
+                return DiarySource.fetch();
+            }
+        }));
+        lanes.add(new Lane("espn-agenda", new Callable<List<Match>>() {
+            @Override public List<Match> call() {
+                return fetchEspnAgenda();
+            }
+        }));
+        for (final String url : urls) {
+            lanes.add(new Lane(url, new Callable<List<Match>>() {
+                @Override public List<Match> call() throws Exception {
+                    return scrapeSource(url);
+                }
+            }));
         }
 
-        int threads = Math.min(MAX_THREADS, urls.size());
+        int threads = Math.min(MAX_THREADS, lanes.size());
         ExecutorService pool = Executors.newFixedThreadPool(threads);
-        List<Future<List<Match>>> futures = new ArrayList<>(urls.size());
+        List<Future<List<Match>>> futures = new ArrayList<>(lanes.size());
         try {
-            for (final String url : urls) {
+            for (final Lane lane : lanes) {
                 futures.add(pool.submit(new Callable<List<Match>>() {
                     @Override
                     public List<Match> call() {
                         try {
-                            List<Match> matches = scrapeSource(url);
-                            Log.i(TAG, "Source " + url + " -> " + matches.size() + " partidos");
-                            return matches;
+                            List<Match> matches = lane.body.call();
+                            Log.i(TAG, "Carril " + lane.label + " -> "
+                                    + (matches == null ? 0 : matches.size()) + " partidos");
+                            return matches == null ? new ArrayList<Match>() : matches;
                         } catch (Exception e) {
-                            Log.w(TAG, "Fuente fallida: " + url + " (" + e.getMessage() + ")");
+                            Log.w(TAG, "Carril fallido: " + lane.label
+                                    + " (" + e.getMessage() + ")");
                             return new ArrayList<>();
                         }
                     }
@@ -434,7 +474,7 @@ public final class AgendaScraper {
     }
 
     /** Mi Fútbol TV = solo fútbol: descarta NBA/NHL/NFL/FIBA/béisbol/pádel/tenis… */
-    private static List<Match> filterFootball(List<Match> input) {
+    static List<Match> filterFootball(List<Match> input) {
         List<Match> out = new ArrayList<>(input.size());
         for (Match match : input) {
             if (isFootballEvent(match)) {
@@ -446,7 +486,7 @@ public final class AgendaScraper {
         return out;
     }
 
-    private static boolean isFootballEvent(Match match) {
+    static boolean isFootballEvent(Match match) {
         if (match == null) return false;
         String liga = match.getLiga() == null ? "" : match.getLiga();
         String teams = (match.getLocal() == null ? "" : match.getLocal()) + " "
@@ -774,14 +814,23 @@ public final class AgendaScraper {
 
     /** Un evento del scoreboard de ESPN, ya normalizado. */
     private static final class EspnGame {
+        final String id;
         final String home;
         final String away;
+        final String homeKey;
+        final String awayKey;
+        final String league;
         final long startMs;
         final boolean finished;
 
-        EspnGame(String home, String away, long startMs, boolean finished) {
+        EspnGame(String id, String home, String away, String league,
+                 long startMs, boolean finished) {
+            this.id = id == null ? "" : id;
             this.home = home;
             this.away = away;
+            this.homeKey = normTeam(home);
+            this.awayKey = normTeam(away);
+            this.league = league == null ? "" : league;
             this.startMs = startMs;
             this.finished = finished;
         }
@@ -845,8 +894,10 @@ public final class AgendaScraper {
             for (EspnGame game : games) {
                 long distance = Math.abs(game.startMs - claimed);
                 if (distance > ESPN_MAX_DISTANCE_MS) continue;
-                double straight = (teamSim(local, game.home) + teamSim(visitante, game.away)) / 2d;
-                double crossed = (teamSim(local, game.away) + teamSim(visitante, game.home)) / 2d;
+                double straight = (teamSim(local, game.homeKey)
+                        + teamSim(visitante, game.awayKey)) / 2d;
+                double crossed = (teamSim(local, game.awayKey)
+                        + teamSim(visitante, game.homeKey)) / 2d;
                 double score = Math.max(straight, crossed);
                 if (score < 0.8d) continue;
                 if (score > bestScore || (score == bestScore && distance < bestDistance)) {
@@ -932,12 +983,144 @@ public final class AgendaScraper {
                 }
                 if (home == null || away == null) continue;
 
-                games.add(new EspnGame(normTeam(home), normTeam(away), start, finished));
+                games.add(new EspnGame(event.optString("id", ""), home, away,
+                        espnLeague(competition, event), start, finished));
             }
         } catch (Throwable t) {
             Log.w(TAG, "ESPN no disponible (" + day + "): " + t.getMessage());
         }
         return games;
+    }
+
+    /**
+     * Nombre legible de la competición. ESPN no lo pone en el scoreboard "all":
+     * viene como {@code altGameNote} ("Copa del Rey, Second Round") o, si falta,
+     * en el slug de temporada ("2026-27-english-premier-league").
+     *
+     * <p>Ojo: en las rondas aisladas el slug de temporada es <em>solo</em> la
+     * ronda ("second-round", "playoff-phase---second-round"), así que un slug
+     * genérico se descarta y manda el {@code altGameNote} sin su sufijo de
+     * ronda ("Copa del Rey").</p>
+     */
+    private static String espnLeague(JSONObject competition, JSONObject event) {
+        JSONObject season = event.optJSONObject("season");
+        String slug = season == null ? "" : season.optString("slug", "").trim();
+        String alt = competition.optString("altGameNote", "").trim();
+
+        String fromSlug = prettyLeague(slug);
+        String fromAlt = alt.isEmpty() ? "" : stripRound(alt);
+        String best;
+        if (GENERIC_ROUND.matcher(fromSlug).find() || fromSlug.isEmpty()) {
+            best = fromAlt.isEmpty() ? fromSlug : fromAlt;
+        } else {
+            best = fromSlug;
+        }
+        return translateLeague(best.isEmpty() ? "Fútbol" : best);
+    }
+
+    /** Slug/alt que solo describen la ronda y no la competición. */
+    private static final Pattern GENERIC_ROUND = Pattern.compile(
+            "(?i)\\b(round|phase|group|preliminar|qualif|playoff|play-offs?|leg)\\b");
+
+    /** "2026-27-english-premier-league" -> "English Premier League". */
+    private static String prettyLeague(String slug) {
+        if (slug == null) return "";
+        String s = slug.trim().replaceFirst("^\\d{4}(-\\d{2})?-", "");
+        if (s.isEmpty()) return "";
+        String[] parts = s.split("-");
+        StringBuilder sb = new StringBuilder();
+        for (String part : parts) {
+            if (part.isEmpty()) continue;
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(Character.toUpperCase(part.charAt(0)));
+            if (part.length() > 1) sb.append(part.substring(1));
+        }
+        return sb.toString();
+    }
+
+    /** Quita la ronda tras la coma: "Copa del Rey, Second Round" -> "Copa del Rey". */
+    private static String stripRound(String value) {
+        String s = value.trim();
+        int comma = s.indexOf(',');
+        if (comma > 0) s = s.substring(0, comma).trim();
+        return s;
+    }
+
+    /** Traduce al español las competiciones que más se ven por aquí. */
+    private static String translateLeague(String name) {
+        String key = name.toLowerCase(Locale.US);
+        if (key.contains("wwcq") || key.contains("women's world cup qualifiers")) {
+            return "Eliminatorias Mundial Femenino";
+        }
+        if (key.contains("english premier")) return "Premier League";
+        if (key.contains("spanish laliga") || key.contains("la liga")) return "LaLiga";
+        if (key.contains("uefa champions")) return "Champions League";
+        if (key.contains("uefa europa")) return "Europa League";
+        if (key.contains("copa del rey")) return "Copa del Rey";
+        if (key.contains("italian serie a") || key.contains("serie a")) return "Serie A";
+        if (key.contains("german bundesliga") || key.contains("bundesliga")) return "Bundesliga";
+        if (key.contains("french ligue 1") || key.contains("ligue 1")) return "Ligue 1";
+        if (key.contains("copa libertadores")) return "Copa Libertadores";
+        if (key.contains("copa sudamericana")) return "Copa Sudamericana";
+        if (key.contains("brazil") && key.contains("serie")) return "Brasileirão";
+        if (key.contains("ligamx") || key.contains("mexican liga")) return "Liga MX";
+        if (key.contains("colombian")) return "Liga BetPlay";
+        if (key.contains("ecuador") || key.contains("ligapro")) return "LigaPro Ecuador";
+        if (key.contains("argentine") || key.contains("argentina")) return "Liga Profesional";
+        if (key.contains("chilean") || key.contains("chile")) return "Liga Chile";
+        if (key.contains("peruvian") || key.contains("peru")) return "Liga 1 Perú";
+        if (key.contains("world-cup-qualifiers") || key.contains("world cup qualifiers")) {
+            return "Eliminatorias Mundial";
+        }
+        if (key.contains("fifa")) return "FIFA";
+        return name;
+    }
+
+    /**
+     * Agenda completa de ESPN para AYER, HOY y MAÑANA (zona Ecuador): el
+     * calendario que rellena las pestañas aunque el JSON del diario falle.
+     * Los partidos llegan sin streams (no hay proveedor para todos), pero
+     * garantizan que la app nunca muestre "Sin conexión" con internet.
+     */
+    private static List<Match> fetchEspnAgenda() {
+        final long now = System.currentTimeMillis();
+        final long day = 24L * 60L * 60L * 1000L;
+        final long[] instants = {now - day, now, now + day};
+        List<EspnGame> games = new ArrayList<>();
+        ExecutorService pool = Executors.newFixedThreadPool(instants.length);
+        try {
+            List<Future<List<EspnGame>>> futures = new ArrayList<>(instants.length);
+            for (final long instant : instants) {
+                futures.add(pool.submit(new Callable<List<EspnGame>>() {
+                    @Override public List<EspnGame> call() { return fetchEspn(instant); }
+                }));
+            }
+            for (Future<List<EspnGame>> future : futures) {
+                try {
+                    games.addAll(future.get(PER_SOURCE_TIMEOUT_MS, TimeUnit.MILLISECONDS));
+                } catch (Exception ignored) {
+                    future.cancel(true);
+                }
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        List<Match> matches = new ArrayList<>(games.size());
+        for (EspnGame game : games) {
+            Match match = new Match();
+            match.setId("espn-" + (game.id.isEmpty()
+                    ? Integer.toHexString((game.home + game.away).hashCode()) : game.id));
+            match.setLiga(game.league);
+            match.setLocal(game.home);
+            match.setVisitante(game.away);
+            match.setKickoffIso(EcuTime.isoUtc(game.startMs));
+            match.setHora(EcuTime.horaEcu(game.startMs));
+            match.setFinalizado(game.finished);
+            matches.add(match);
+        }
+        Log.i(TAG, "ESPN agenda: " + matches.size() + " partidos");
+        return filterFootball(matches);
     }
 
     /** Normaliza un nombre de equipo: sin acentos, sin clubes ni puntuación. */

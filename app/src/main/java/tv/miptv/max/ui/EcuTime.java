@@ -19,6 +19,9 @@ public final class EcuTime {
     private static final SimpleDateFormat TIME_ECU = new SimpleDateFormat("HH:mm", Locale.US);
     private static final SimpleDateFormat DATE_ECU = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
     private static final SimpleDateFormat DATE_UTC = new SimpleDateFormat("yyyy-MM-dd", Locale.US);
+    /** Fecha + hora "de pared" en Ecuador que publican las agendas en JSON. */
+    private static final SimpleDateFormat DATE_HOUR_ECU =
+            new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US);
 
     private static final long DAY_MS = 24L * 60L * 60L * 1000L;
 
@@ -35,6 +38,8 @@ public final class EcuTime {
         TIME_ECU.setTimeZone(ECU);
         DATE_ECU.setTimeZone(ECU);
         DATE_UTC.setTimeZone(UTC);
+        DATE_HOUR_ECU.setTimeZone(ECU);
+        DATE_HOUR_ECU.setLenient(false);
     }
 
     private EcuTime() {}
@@ -58,6 +63,27 @@ public final class EcuTime {
     /** Instante -> ISO 8601 UTC ("2026-11-30T23:30:00Z"). */
     public static synchronized String isoUtc(long ms) {
         return ms < 0 ? "" : ISO_OUT.format(new Date(ms));
+    }
+
+    /**
+     * Fecha ("2026-12-01") + hora de pared en Ecuador ("20:30" o "20:30:00")
+     * -> instante UTC. Las agendas en JSON (api.wqxag.com) publican la hora ya
+     * convertida a UTC-5, así que se interpreta en {@link #ECU} y no en UTC.
+     * Devuelve -1 si el texto no es válido.
+     */
+    public static synchronized long parseEcuDateTime(String fecha, String hora) {
+        if (fecha == null || hora == null) return -1L;
+        String f = fecha.trim();
+        String h = hora.trim();
+        if (f.isEmpty() || h.isEmpty()) return -1L;
+        if (h.length() == 5) h = h + ":00";      // "20:30" -> "20:30:00"
+        if (h.length() != 8) return -1L;
+        try {
+            Date d = DATE_HOUR_ECU.parse(f + " " + h);
+            return d == null ? -1L : d.getTime();
+        } catch (ParseException e) {
+            return -1L;
+        }
     }
 
     /** Día calendario UTC ("yyyy-MM-dd") de un instante. */

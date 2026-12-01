@@ -149,13 +149,14 @@ public class Match {
     }
 
     /**
-     * Número real de fuentes anunciado por el scraper; si no se detectó,
-     * cae al número de links descubiertos (mínimo 1).
+     * Número real de fuentes anunciado por el scraper; si no se detectó, cae
+     * al número de links descubiertos. <b>0 = sin fuentes</b>: desde el
+     * 1-dic-2026 la agenda se completa con partidos de ESPN que no tienen un
+     * proveedor asociado, y decir "1 fuente" ahí engañaba al usuario.
      */
     public int getEffectiveSourceCount() {
         if (sourceCount > 0) return sourceCount;
-        int size = links == null ? 0 : links.size();
-        return Math.max(1, size);
+        return links == null ? 0 : links.size();
     }
 
     /**

@@ -48,9 +48,32 @@ app/src/main/java/tv/miptv/max/
 └── server/HlsProxyService.java    # NanoHTTPD 0.0.0.0:48914
 ```
 
-## PLAYBACK FLOW (the most important part of the project)
+## AGENDA FLOW (as of 2026-12-01)
 
-Verified 2026-11-30. **Fully on-device**, no PC and no browser:
+**`futbol-libre.app` is dead: NXDOMAIN worldwide** (verified with 1.1.1.1/8.8.8.8 and from
+the Fire TV itself). It is *not* a DNS-filter/device problem. The agenda now comes from:
+
+1. `DiarySource` → `GET https://api.wqxag.com/diaries.json` (the JSON that live mirrors such
+   as `futbollibrego.org` use; `js/config.js` exposes `AGENDA_URL` and the app auto-discovers
+   a new host from there if the API moves). Each event has `diary_description`
+   (`"Liga: A vs B"`), `date_diary` + `diary_hour` **already in UTC-5**, and
+   `embeds[].embed_iframe = "/embed/eventos.html?r=<base64>"`; the base64 decodes to a
+   provider URL (`https://tvf90.com/1.php?stream=tudn`). These matches are playable.
+2. ESPN scoreboard (`site.api.espn.com/.../soccer/all/scoreboard?dates=YYYYMMDD&limit=1000`)
+   → full calendar for yesterday/today/tomorrow (league names come from `altGameNote` minus
+   the round; season slugs can be just `"second-round"`). No streams, but the agenda is never
+   empty while there is internet.
+3. Optional HTML sources configured from the app ("Fuentes").
+
+`Match.getEffectiveSourceCount()` returns **0** for stream-less matches ("Sin fuentes").
+Playback for diary matches: `StreamResolver.resolveProviderAll(url)` probes the provider and,
+if it fails, the same `?stream=<slug>` on the other mirrors
+(`streamtp99a.sbs`, `tvf90.com`, `la18hd.su`, `streamxhd1.com`).
+
+## PLAYBACK FLOW (legacy, futbol-libre.app — domain dead)
+
+Verified 2026-11-30. **Fully on-device**, no PC and no browser. Kept for reference (the
+`/match/<slug>` branch still exists in `StreamResolver` in case a mirror restores it):
 
 1. `GET https://futbol-libre.app/match/<slug>` → HTML with `data-source="<id>" data-provider="server-N"`.
    **Skip `server-1`** (DASH + ClearKey DRM, not playable with ExoPlayer 1.8.1).
@@ -99,7 +122,10 @@ adb shell am start -n tv.miptv.max/.ui.MainActivity
 ## Current state / next steps
 
 - ✅ Agenda scraper (43+ matches for today), real crests, league ordering, ECU times, LIVE badge.
-- ✅ Playback flow solved (`resolveForMatch`).
+- ✅ **v2.3 (2026-12-01): agenda reparada tras la muerte de `futbol-libre.app`** — JSON
+  `api.wqxag.com` (partidos jugables) + ESPN (calendario completo), playback resuelto contra
+  los espejos del proveedor. Verificado en el Fire TV: 102 partidos hoy, 18 en vivo, vídeo real.
+- ✅ Playback flow solved (`resolveProviderAll` + `resolveChannel`).
 - ✅ "Mi Fútbol TV" branding: app icon, Fire TV banner (`drawable/tv_banner.png`), league emblems on
   chips/cards, crests for South America + Liga MX. No hero card: the grid starts under the filters.
 - ⏳ "Fútbol Libre"-style UI: Yesterday/Today/Tomorrow tabs, "Live only" filter, reminders.

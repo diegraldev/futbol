@@ -64,6 +64,7 @@ public final class StreamResolver {
     private static final String PROVIDER_STREAMTP = "https://streamtp99a.sbs/global1.php?stream=";
     private static final String PROVIDER_TVF90 = "https://tvf90.com/1.php?stream=";
     private static final String PROVIDER_LA18 = "https://la18hd.su/vivo/canales.php?stream=";
+    private static final String PROVIDER_STREAMX = "https://streamxhd1.com/live1.php?stream=";
 
     // Resolución en paralelo de las fuentes de un partido.
     private static final int MAX_PARALLEL = 4;
@@ -201,8 +202,17 @@ public final class StreamResolver {
      * Resuelve TODAS las fuentes de un partido en paralelo (máx. 4 hilos) y
      * devuelve los manifiestos ordenados: verificados primero, conservando el
      * orden de las fuentes y sin URLs repetidas.
+     *
+     * <p>Desde el 1-dic-2026 la agenda entrega directamente URLs de proveedor
+     * ({@code https://tvf90.com/1.php?stream=tudn}, ya decodificadas del embed
+     * {@code ?r=<base64>} de {@code api.wqxag.com}). Si el enlace no es una
+     * página de partido de futbol-libre, se resuelve como proveedor y se prueban
+     * los espejos del mismo canal.</p>
      */
     public static List<Result> resolveAllForMatch(String matchUrlOrSlug) {
+        if (isProviderPage(matchUrlOrSlug)) {
+            return resolveProviderAll(matchUrlOrSlug);
+        }
         List<Result> results = new ArrayList<>();
         String slug = extractSlug(matchUrlOrSlug);
         if (slug.isEmpty()) {
@@ -273,6 +283,61 @@ public final class StreamResolver {
     public static Result resolveForMatch(String slug) {
         List<Result> all = resolveAllForMatch(slug);
         return all.isEmpty() ? null : all.get(0);
+    }
+
+    /**
+     * ¿El enlace es ya la página de un proveedor (y no una ficha de partido de
+     * futbol-libre)? Sirve para decidir el flujo sin intentar abrir un
+     * {@code /match/<slug>} que hoy no existe.
+     */
+    private static boolean isProviderPage(String url) {
+        if (url == null) return false;
+        String value = url.trim().toLowerCase(Locale.US);
+        if (!value.startsWith("http")) return false;
+        return !value.contains("futbol-libre") && !value.contains("/match/");
+    }
+
+    /**
+     * Resuelve un enlace de proveedor ({@code ?stream=<slug>}) y, si la señal
+     * no aparece, prueba el mismo canal en los demás espejos conocidos
+     * (streamtp99a, tvf90, la18hd, streamxhd1). Los espejos comparten el slug,
+     * así que un canal caído en un host suele responder en otro.
+     */
+    public static List<Result> resolveProviderAll(String providerEntry) {
+        List<Result> results = new ArrayList<>();
+        String provider = stripLabel(providerEntry);
+        if (provider.isEmpty()) {
+            return results;
+        }
+        String label = labelOfEntry(providerEntry);
+        String slug = queryParam(provider, "stream");
+
+        results.addAll(probeProvider(provider, deriveLabel(label, provider)));
+
+        if (slug != null && !slug.isEmpty()) {
+            String[] bases = {PROVIDER_STREAMTP, PROVIDER_TVF90, PROVIDER_LA18, PROVIDER_STREAMX};
+            for (String base : bases) {
+                String candidate = base + encode(providerSlug(slug, base));
+                if (candidate.equalsIgnoreCase(provider)) continue;
+                if (bestQuality(results) >= 2 && results.size() >= 2) break;
+                results.addAll(probeProvider(candidate, deriveLabel(label, candidate)));
+            }
+        }
+        return orderResults(results);
+    }
+
+    /** {@code "https://host/x?stream=y|ESPN MX"} -> {@code "https://host/x?stream=y"}. */
+    private static String stripLabel(String entry) {
+        if (entry == null) return "";
+        int bar = entry.indexOf('|');
+        return (bar < 0 ? entry : entry.substring(0, bar)).trim();
+    }
+
+    /** Etiqueta visible del canal en una entrada {@code url|Nombre} (o ""). */
+    private static String labelOfEntry(String entry) {
+        if (entry == null) return "";
+        int bar = entry.indexOf('|');
+        return bar < 0 ? "" : entry.substring(bar + 1).trim();
     }
 
     /**
