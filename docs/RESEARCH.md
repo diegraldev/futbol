@@ -40,7 +40,7 @@ Verified CDN behaviour: CORS `*`, no Referer/Origin required, token valid ~15 h,
 ## Crest pack
 
 `luukhopman/football-logos` (139×181 PNG, transparent). 10 crests bundled offline in
-`assets/crests/`. Teams without a crest fall back to generated initials.
+`android/app/src/main/assets/crests/`. Teams without a crest fall back to generated initials.
 
 ## Things ruled out
 

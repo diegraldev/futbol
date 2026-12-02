@@ -1,59 +1,90 @@
 # Architecture — Mi Fútbol TV
 
-## Data flow
+Two clients, one data model: the Android app (`android/`, Java 8 / API 25) and the
+web app (`web/`, Next.js 16 / TypeScript). The business logic is ported 1:1.
+
+## Data flow (current, December 2026)
 
 ```
-AgendaScraper.scrapeAll()
-  ├─ futbol-libre.app/futbollibre   (real, server-side agenda)
-  ├─ futbol-libre.app/agenda
-  ├─ rojadirecta.st, tvrojadirecta.info, pirlotv.la, alangulotv.cx
-  │
-  ├─ parseFutbolLibreApp()  → cards: data-source-instant + <strong>league: home vs away</strong>
-  ├─ formatTime()           → converts ISO to Ecuador time (UTC-5)
-  └─ sortByLeague()         → top 5 leagues first, everything else under "OTROS"
-
-MatchStore.save()  → JSON in SharedPreferences (offline cache)
-
-MainActivity → RecyclerView (3 columns) + league chips con emblema
-  └─ MatchAdapter → real crest (CrestCache) or initials (CrestDrawable)
-                  → "● EN VIVO 74'" badge (EcuTime) in red #FF3D3D
-
-Tap a match → PlayerActivity
-  └─ StreamResolver.resolveForMatch(slug)
-       1. /match/<slug>                     → data-source IDs (skip server-1)
-       2. /api/direct-playback.php?type=event&slug&source  → JSON url
-       3. base64 of ?r=                     → provider URL
-       4. provider                          → regex .m3u8
-  └─ ExoPlayer HlsMediaSource + DefaultHttpDataSource (UA)
-  └─ automatic failover across sources
+Diary JSON  api.wqxag.com/diaries.json        → playable matches (provider embeds)
+Streamx     streamxhd1.com/eventos.json       → per-event servers
+ESPN        site.api.espn.com/…/scoreboard    → calendar + official time/state
+        │
+        ├─ curated catalog (slugs + Spanish name patterns, exclusions)
+        ├─ fuzzy dedupe (teams + kickoff within 6 h, playable card wins)
+        ├─ ESPN verification (marks already-played matches, fixes +24 h re-dating)
+        └─ sort: LIVE → UPCOMING → FINISHED, league prestige, kickoff
+        │
+        ├─ Android: MatchStore (SharedPreferences JSON cache)
+        └─ Web:     /api/agenda (45 s memory cache + edge cache)
 ```
 
-## Components
+Times are always converted to **America/Guayaquil (UTC-5)** before display.
+
+## Playback flow
+
+```
+provider page (tvf90.com/1.php?stream=X)
+  ├─ browser UA (Googlebot for la18hd), origin Referer
+  ├─ JS redirect / one iframe hop (/5.php)
+  ├─ plain .m3u8 | streamx obfuscator (atob → digits − k → char)
+  ├─ probe manifest (2 live, 1 static, 0 dead)
+  └─ fallback: same ?stream=slug on streamtp99a, tvf90, la18hd, streamxhd1
+        │
+        ├─ Android: ExoPlayer HlsMediaSource + failover + local NanoHTTPD proxy
+        └─ Web:     hls.js direct → signed /api/hls proxy → next source
+```
+
+`/match/<slug>` (futbol-libre.app) remains as a legacy branch in both resolvers;
+the domain is dead (NXDOMAIN). DRM/DASH providers are skipped.
+
+## Android components
 
 | Class | Responsibility |
 |---|---|
-| `AgendaScraper` | Sources, HTML parsing, normalization, league ordering |
-| `StreamResolver` | Generic mining (regex/base64/RSC) **and** the verified `resolveForMatch` flow |
-| `Match` | POJO: time, `kickoffIso`, league, teams, url, links |
-| `MatchStore` | Lightweight JSON persistence (SharedPreferences) |
-| `EcuTime` | UTC-5 + LIVE / UPCOMING / FINISHED classification |
-| `CrestCache` | PNG crests from `assets/crests/` with an `LruCache` (32 entries) |
-| `CrestDrawable` | Fallback: circle with initials and a deterministic color |
-| `HlsProxyService` | NanoHTTPD `0.0.0.0:48914` — HLS proxy with headers for external players |
+| `AgendaScraper` | Sources, parsing, catalog, dedupe, ESPN verification, ordering |
+| `DiarySource` / `StreamxSource` | JSON agenda lanes |
+| `StreamResolver` | Provider page → manifest chain, mirrors, obfuscator, ranking |
+| `Match` | POJO: time, `kickoffIso`, league, teams, links, lifecycle |
+| `MatchStore` | JSON persistence in SharedPreferences |
+| `EcuTime` | UTC-5 + LIVE/UPCOMING/FINISHED classification |
+| `CrestCache` / `CrestDrawable` | Offline crests + procedural fallback |
+| `LeagueLogos` | Real competition emblems by keyword |
+| `HlsProxyService` | NanoHTTPD `0.0.0.0:48914`, HLS proxy with headers |
 | `M3UExportActivity` | Writes `/sdcard/Download/miptv-max.m3u` |
+
+## Web components
+
+| Module | Responsibility |
+|---|---|
+| `src/lib/sources/*` | Diary, Streamx and ESPN lanes (ports of the Java sources) |
+| `src/lib/catalog.ts` | Whitelist/exclusions, canonical names, rank, categories |
+| `src/lib/agenda.ts` | Parallel lanes, dedupe, verification, cache |
+| `src/lib/stream/resolver.ts` | Provider resolver, quality probe, mirrors |
+| `src/lib/stream/sign.ts` | HMAC signatures + expiry for `/api/hls` |
+| `src/app/api/*` | Agenda, channels, stream resolution and HLS proxy |
+| `src/components/Home.tsx` | Tabs, filters, sections, favorites, deep links |
+| `src/components/Player.tsx` | hls.js, failover, OSD, PiP, fullscreen, shortcuts |
+| `src/lib/crests.ts` + `crests.generated.ts` | 565 crests + 804 aliases |
 
 ## Technical decisions
 
-- **No Glide**: loading one static image does not justify ~500 KB of DEX or its global cache.
-- **No Leanback/Compose**: vanilla RecyclerView is the lightest option for API 25.
-- **R8 enabled**: APK ~2.5 MB (less pressure on 540 MB free).
-- **Port 48914**: 48913 is used by `livetv-android`, so they do not collide.
-- **Host allowlist** in the proxy (prevents an open SSRF on the LAN).
-- **`allowBackup=false`** and no unnecessary storage permissions.
+- **Android, no Glide**: one static image does not justify ~500 KB of DEX.
+- **Android, no Leanback/Compose**: vanilla RecyclerView is the lightest option for
+  API 25 and 1.5 GB of RAM.
+- **Port the logic, not the UI**: the web reuses catalog/time/dedupe rules exactly.
+- **Web, direct HLS first**: the CDNs allow CORS; the proxy is only a fallback and is
+  signed to avoid an open relay.
+- **No database**: both clients are stateless; the agenda is rebuilt per request.
+- **Offline art**: crests and league emblems ship with both clients.
 
 ## Known limitations
 
-- `server-1` = DASH + ClearKey DRM → not playable with ExoPlayer 1.8.1.
-- `.m3u8` tokens expire (~15 h); always resolve at play time.
-- Scraping domains rotate: if a source fails, check `docs/RESEARCH.md` and update `DEFAULT_SOURCES`.
+- Providers rotate domains and expire tokens; resolution always happens at play time.
+- Some CDNs geo-block; the client can only offer another mirror.
+- DRM/DASH (ClearKey) is not playable in hls.js or ExoPlayer 1.8.1.
+- The web proxy consumes Vercel bandwidth; prefer direct playback.
 - Some teams have no crest in the pack → initials fallback.
+
+See [`WEB.md`](WEB.md), [`DEPLOY_VERCEL.md`](DEPLOY_VERCEL.md) and
+[`RESEARCH.md`](RESEARCH.md).

@@ -1,143 +1,96 @@
 # AGENTS.md — Mi Fútbol TV
 
-Android app **specialized in football (soccer)** for the **Amazon Fire TV Stick 4K (1st gen)**.
+Monorepo with **two clients over the same agenda**:
 
-## Device context (critical)
+| Folder | Product | Stack |
+|---|---|---|
+| `android/` | Amazon Fire TV Stick 4K app | Java 8, Gradle 8.4, AGP 8.1.4, API 25 |
+| `web/` | Browser app + API, deployed on Vercel | Next.js 16, React 19, TypeScript 5.9, Tailwind 4, hls.js 1.7 |
 
-| Item | Value |
-|---|---|
-| Model | AFTMM (mantis) |
-| OS | Fire OS 6.7.1.1 = **Android 7.1 / API 25** |
-| ABI | **armeabi-v7a (32-bit)** — arm64 APKs will not install |
-| RAM | 1.5 GB (~540 MB free in practice) |
-| Root | No |
-
-**Hard rules derived from this:** `minSdk 21`, `targetSdk 25`, plain Java. **Forbidden**:
-Kotlin, Compose, Leanback, Glide, `java.time` (use `SimpleDateFormat` with the `X`
-pattern, API 24+), any API-26+ exclusive API. Media3 max **1.8.1** (1.9+ requires
-minSdk 23 and breaks API 25).
-
-## Stack
-
-- Java 8, AGP 8.1.4, Gradle 8.4, JDK 17, compileSdk 35, build-tools 34.
-- OkHttp **3.12.13** (forced via `resolutionStrategy`; never OkHttp 4 in the DEX).
-- Media3 ExoPlayer **1.8.1** (`media3-exoplayer`, `-hls`, `-ui`).
-- NanoHTTPD 2.3.1 (local HLS proxy).
-- No Glide: crests are loaded with `BitmapFactory` + `LruCache` (`CrestCache`).
-
-## Architecture
+Production web: <https://mi-futbol-tv.vercel.app>
 
 ```
-app/src/main/java/tv/miptv/max/
-├── core/
-│   ├── model/Match.java           # POJO (+ kickoffIso)
-│   ├── net/Http.java              # OkHttp singleton
-│   ├── scraper/AgendaScraper.java # sources + parsing + sortByLeague
-│   ├── scraper/StreamResolver.java# PLAYBACK FLOW (see below)
-│   ├── playlist/M3UParser.java
-│   ├── epg/XmlTvParser.java
-│   └── storage/MatchStore.java    # JSON cache in SharedPreferences
-├── ui/
-│   ├── MainActivity.java          # RecyclerView 4-col grid + league chips
-│   ├── MatchAdapter.java          # cards, LIVE badges
-│   ├── EcuTime.java               # UTC-5 + LIVE/UPCOMING classification
-│   ├── CrestCache.java            # real crests from assets/crests/
-│   └── CrestDrawable.java         # fallback: initials + hash color
-├── PlayerActivity.java            # ExoPlayer HLS + failover
-├── M3UExportActivity.java         # exports M3U for external players
-└── server/HlsProxyService.java    # NanoHTTPD 0.0.0.0:48914
+android/
+├── app/src/main/java/tv/miptv/max/   # core/ (sources, resolver), ui/, player, proxy
+├── app/src/main/assets/crests/       # 565 crest PNGs (shared art pack)
+├── app/src/main/res/drawable-nodpi/  # 21 league emblems
+├── apk/ scripts/ keystore/ m3u/
+web/
+├── src/app/                          # page + API routes (agenda, channels, stream, hls)
+├── src/components/                   # Home, MatchCard, Player, …
+├── src/lib/                          # catalog, time, sources, resolver, proxy signing
+├── public/crests|leagues|icons|sw.js # static art served by Vercel
+└── scripts/sync-assets.mjs           # copies art from android/ + regenerates aliases
 ```
 
-## AGENDA FLOW (as of 2026-12-01)
+## Data flow (both clients)
 
-**`futbol-libre.app` is dead: NXDOMAIN worldwide** (verified with 1.1.1.1/8.8.8.8 and from
-the Fire TV itself). It is *not* a DNS-filter/device problem. The agenda now comes from:
+1. `DiarySource` → `GET https://api.wqxag.com/diaries.json`. Each event has
+   `diary_description` (`"Liga: A vs B"`), `date_diary` + `diary_hour` **already in
+   UTC-5**, and `embeds[].embed_iframe = "/embed/eventos.html?r=<base64>"`; the
+   base64 decodes to a provider URL (`https://tvf90.com/1.php?stream=tudn`).
+   **Only this lane brings playable matches.**
+2. `StreamxSource` → `GET https://streamxhd1.com/eventos.json`, servers per event.
+3. **ESPN scoreboard** (`site.api.espn.com/.../soccer/all/scoreboard?dates=YYYYMMDD&limit=1000`)
+   → full calendar for yesterday/today/tomorrow + official kickoff/state. No streams.
+4. Curated catalog (whitelist of ESPN slugs + Spanish name patterns, with exclusions
+   for women's/U-20/second divisions) → dedupe with fuzzy team similarity → ESPN
+   verification (fixes the +24 h re-dating) → sort: LIVE, UPCOMING, FINISHED.
 
-1. `DiarySource` → `GET https://api.wqxag.com/diaries.json` (the JSON that live mirrors such
-   as `futbollibrego.org` use; `js/config.js` exposes `AGENDA_URL` and the app auto-discovers
-   a new host from there if the API moves). Each event has `diary_description`
-   (`"Liga: A vs B"`), `date_diary` + `diary_hour` **already in UTC-5**, and
-   `embeds[].embed_iframe = "/embed/eventos.html?r=<base64>"`; the base64 decodes to a
-   provider URL (`https://tvf90.com/1.php?stream=tudn`). These matches are playable.
-2. ESPN scoreboard (`site.api.espn.com/.../soccer/all/scoreboard?dates=YYYYMMDD&limit=1000`)
-   → full calendar for yesterday/today/tomorrow (league names come from `altGameNote` minus
-   the round; season slugs can be just `"second-round"`). No streams, but the agenda is never
-   empty while there is internet.
-3. Optional HTML sources configured from the app ("Fuentes").
+**Always `America/Guayaquil` (UTC-5, no DST).** Android uses `EcuTime`; web uses
+`src/lib/time.ts`.
 
-`Match.getEffectiveSourceCount()` returns **0** for stream-less matches ("Sin fuentes").
-Playback for diary matches: `StreamResolver.resolveProviderAll(url)` probes the provider and,
-if it fails, the same `?stream=<slug>` on the other mirrors
-(`streamtp99a.sbs`, `tvf90.com`, `la18hd.su`, `streamxhd1.com`).
+## Playback flow
 
-## PLAYBACK FLOW (legacy, futbol-libre.app — domain dead)
+1. The agenda link is already a provider page (`tvf90.com`, `streamtp99a.sbs`,
+   `la18hd.su`, `streamxhd1.com`, `tv-90.com`).
+2. GET it with a browser UA (`la18hd` needs the **Googlebot** UA), follow JS
+   redirects and one iframe hop, then extract `.m3u8`:
+   - most mirrors: manifest in plain text;
+   - `streamxhd1`: obfuscated (`atob` → digits − `k` → `char`).
+3. Probe the manifest (2 = live, 1 = static, 0 = dead) and rank. If the signal does
+   not appear, try the same `?stream=<slug>` on the other mirrors.
+4. `/match/<slug>` from the dead `futbol-libre.app` is kept only as legacy in the
+   resolver. `server-1`/DRM is skipped.
+5. **Never cache stream URLs**: tokens expire in minutes/hours.
 
-Verified 2026-11-30. **Fully on-device**, no PC and no browser. Kept for reference (the
-`/match/<slug>` branch still exists in `StreamResolver` in case a mirror restores it):
+Web-specific: the CDNs answer `access-control-allow-origin: *`, so hls.js plays the
+manifest **directly**. `/api/hls` is a signed fallback that rewrites manifests and
+streams segments through Vercel for Referer/CORS/mixed-content cases.
 
-1. `GET https://futbol-libre.app/match/<slug>` → HTML with `data-source="<id>" data-provider="server-N"`.
-   **Skip `server-1`** (DASH + ClearKey DRM, not playable with ExoPlayer 1.8.1).
-2. `GET https://futbol-libre.app/api/direct-playback.php?type=event&slug=<slug>&source=<id>`
-   with `Accept: application/json` → `{"success":true,"url":"https://librefutboltv.sx/eventos.html?r=<base64>"}`.
-   ⚠️ The correct parameter is **`type=event`** (not `type=channel` / `type=source`; those return 404/400).
-3. Decode the `r=<base64>` value → provider URL: `streamtp99a.sbs/global1.php?stream=X`,
-   `la18hd.su/vivo/canales.php?stream=X` or `streamxhd1.com/live1.php?stream=X`.
-4. `GET` the provider page → regex `https?://[^"'\s<>]+\.m3u8[^"'\s<>]*` → final `.m3u8`.
-   - `la18hd.su` and `streamtp99a.sbs`: `.m3u8` appears **in plain text**.
-   - `streamxhd1.com`: obfuscated (`atob` → digits − `k` → `char`); see `StreamResolver`.
-5. ExoPlayer `HlsMediaSource` with `DefaultHttpDataSource` (browser UA).
-   The verified CDNs **do not require Referer/Origin** (CORS `*`).
-6. **Failover**: try sources in order; move to the next one on error.
+## Android rules (do not break)
 
-Implemented in `StreamResolver.resolveForMatch(slug)` + `PlayerActivity`.
+- Target **API 25** (Fire OS 6.7.1.1): `minSdk 21`, `targetSdk 25`, plain Java 8.
+- **Forbidden**: Kotlin, Compose, Leanback, Glide, `java.time`, API-26+ exclusive APIs,
+  Media3 > 1.8.1 (1.9+ requires minSdk 23), OkHttp 4.
+- Crests load with `BitmapFactory` + `LruCache`; no image libraries.
+- Build: `cd android && ./gradlew :app:assembleRelease` (JDK 17, SDK 35).
+- Install: `adb install -r android/apk/miptv-max-release.apk`.
 
-## Time zone
+## Web rules
 
-**Always `America/Guayaquil` (UTC-5, no DST)**. Use `EcuTime`. Feeds arrive in UTC.
-
-## Build
-
-```bash
-export JAVA_HOME=/path/to/jdk17        # JDK 17 required
-export ANDROID_HOME=/path/to/android-sdk
-./gradlew :app:assembleRelease
-# APK: app/build/outputs/apk/release/app-release-unsigned.apk
-```
-
-Signing (keystore is not in the repo, see `docs/SIGNING.md`):
-```bash
-$ANDROID_HOME/build-tools/34.0.0/apksigner sign \
-  --ks miptv.jks --ks-pass pass:**** --key-pass pass:**** \
-  --out apk/miptv-max-release.apk app/build/outputs/apk/release/app-release-unsigned.apk
-```
-
-## Install on the Fire Stick
-
-```bash
-adb connect <IP>:5555
-adb install -r apk/miptv-max-release.apk
-adb shell am start -n tv.miptv.max/.ui.MainActivity
-```
-
-## Current state / next steps
-
-- ✅ Agenda scraper (43+ matches for today), real crests, league ordering, ECU times, LIVE badge.
-- ✅ **v2.3 (2026-12-01): agenda reparada tras la muerte de `futbol-libre.app`** — JSON
-  `api.wqxag.com` (partidos jugables) + ESPN (calendario completo), playback resuelto contra
-  los espejos del proveedor. Verificado en el Fire TV: 102 partidos hoy, 18 en vivo, vídeo real.
-- ✅ Playback flow solved (`resolveProviderAll` + `resolveChannel`).
-- ✅ "Mi Fútbol TV" branding: app icon, Fire TV banner (`drawable/tv_banner.png`), league emblems on
-  chips/cards, crests for South America + Liga MX. No hero card: the grid starts under the filters.
-- ⏳ "Fútbol Libre"-style UI: Yesterday/Today/Tomorrow tabs, "Live only" filter, reminders.
-- ⏳ Test real playback on the device and polish the failover.
-
-Details in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and [`docs/RESEARCH.md`](docs/RESEARCH.md).
+- API routes that touch providers must stay on the **Node runtime** (`runtime = "nodejs"`)
+  because they use `Buffer`, `crypto` and long timeouts.
+- `/api/hls` must stay **signed** (`HLS_SECRET`) and must reject private/local URLs.
+  Never turn it into an open relay.
+- Do not transcode or download full matches server-side. The proxy only rewrites
+  playlists and streams segments (fallback), because Vercel bills egress.
+- Keep the crest pack in sync: after changing Android art run
+  `cd web && npm run crests:sync` (regenerates `src/lib/crests.generated.ts`).
+- If you change the catalog, filters or dedupe rules, change **both** the Java and
+  TypeScript implementations.
+- Verify before commit: `cd web && npm run typecheck && npm run build`.
+- Deploy: Vercel **Root Directory = `web`**; set `HLS_SECRET`. See
+  [`docs/DEPLOY_VERCEL.md`](docs/DEPLOY_VERCEL.md).
 
 ## Rules for agents
 
-1. **Do not break API 25**: no new APIs, and no dependency bump that raises `minSdk`/`minCompileSdk` without checking.
-2. **Do not add Kotlin/Compose/Glide.**
-3. **Keep Java 8** and `SimpleDateFormat` (no `java.time`).
-4. If you touch the scraping flow, **verify it with `curl`** first; domains rotate.
-5. Stream tokens expire: resolve the `.m3u8` at play time, never cache stream URLs.
-6. Small, descriptive commits. Do not commit generated binaries except the APK in `apk/`.
+1. If you touch a scraping/resolution flow, verify it with `curl` first; domains.
+2. Preserve offline art: no external crest/logo URLs in cards.
+3. Small descriptive commits. Do not commit generated binaries except `android/apk/`.
+4. Never commit `.env*`, `HLS_SECRET` or `node_modules/`.
+5. Keep the football catalog pure: no NBA/NFL/tennis, women's, U-20 or second
+   divisions unless the product decision changes explicitly.
+
+Details: [`docs/WEB.md`](docs/WEB.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
+[`docs/RESEARCH.md`](docs/RESEARCH.md).

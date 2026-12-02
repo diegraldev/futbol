@@ -667,7 +667,7 @@ Coverage verified `200` for: `mex.1` (18), `bra.1` (20), `arg.1` (30), `chi.1` (
 `col.1` (20), `per.1` (20), `ecu.1` (16), `eng.1`, `esp.1`, `ita.1`, `ger.1`, `fra.1`,
 `uefa.champions`, `conmebol.libertadores` (44), `conmebol.sudamericana` (56).
 
-Cross-checked against the 310 files already in `app/src/main/assets/crests/`:
+Cross-checked against the 310 files already in `android/app/src/main/assets/crests/`:
 
 - **140** club teams across the 7 SA/Liga MX leagues → **103 already present**;
 - of the 37 "missing", **most are alias mismatches**, not real gaps:

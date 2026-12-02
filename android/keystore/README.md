@@ -11,4 +11,4 @@
 must be signed with this same keystore, otherwise Android will reject them as a
 different app.
 
-Usage: see [`../docs/SIGNING.md`](../docs/SIGNING.md).
+Usage: see [`../../docs/SIGNING.md`](../../docs/SIGNING.md).
