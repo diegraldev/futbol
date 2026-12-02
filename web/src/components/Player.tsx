@@ -305,17 +305,94 @@ export function Player({ target, onClose }: PlayerProps) {
   }, []);
 
   useEffect(() => {
-    const onChange = () => setFullscreen(Boolean(document.fullscreenElement));
+    const onChange = () =>
+      setFullscreen(
+        Boolean(
+          document.fullscreenElement ||
+            (document as Document & { webkitFullscreenElement?: Element }).webkitFullscreenElement,
+        ),
+      );
+    const video = videoRef.current;
+    const onBegin = () => setFullscreen(true);
+    const onEnd = () => setFullscreen(false);
     document.addEventListener("fullscreenchange", onChange);
-    return () => document.removeEventListener("fullscreenchange", onChange);
+    document.addEventListener("webkitfullscreenchange", onChange);
+    video?.addEventListener("webkitbeginfullscreen", onBegin);
+    video?.addEventListener("webkitendfullscreen", onEnd);
+    return () => {
+      document.removeEventListener("fullscreenchange", onChange);
+      document.removeEventListener("webkitfullscreenchange", onChange);
+      video?.removeEventListener("webkitbeginfullscreen", onBegin);
+      video?.removeEventListener("webkitendfullscreen", onEnd);
+    };
   }, []);
 
-  const toggleFullscreen = useCallback(() => {
-    if (document.fullscreenElement) {
-      document.exitFullscreen().catch(() => {});
+  const toggleFullscreen = useCallback(async () => {
+    const shell = shellRef.current;
+    const video = videoRef.current;
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element;
+      webkitExitFullscreen?: () => void;
+    };
+
+    if (document.fullscreenElement || doc.webkitFullscreenElement) {
+      try {
+        await document.exitFullscreen?.();
+      } catch {
+        // Ignore: Safari may use the webkit-prefixed API.
+      }
+      doc.webkitExitFullscreen?.();
       return;
     }
-    shellRef.current?.requestFullscreen?.().catch(() => {});
+
+    const ios = video as HTMLVideoElement & {
+      webkitEnterFullscreen?: () => void;
+      webkitSupportsFullscreen?: boolean;
+    };
+    const isIOS =
+      /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+    // iPhone/iPad: native video fullscreen is the only reliable API. It must be
+    // called synchronously inside the user gesture, before any await.
+    if (isIOS && ios?.webkitEnterFullscreen) {
+      try {
+        ios.webkitEnterFullscreen();
+        return;
+      } catch {
+        // Fall through to the standard API.
+      }
+    }
+
+    // Standard element fullscreen: Chrome, Edge, Firefox, Safari desktop.
+    if (shell?.requestFullscreen) {
+      try {
+        await shell.requestFullscreen();
+        return;
+      } catch {
+        // Policy may deny it; fall through to the video.
+      }
+    }
+
+    if (ios?.webkitEnterFullscreen) {
+      try {
+        ios.webkitEnterFullscreen();
+        return;
+      } catch {
+        // Fall through to the last attempt.
+      }
+    }
+
+    if (video?.requestFullscreen) {
+      try {
+        await video.requestFullscreen();
+        return;
+      } catch {
+        // Nothing else to try.
+      }
+    }
+
+    setNote("Tu navegador no permite pantalla completa en este reproductor.");
   }, []);
 
   const togglePlay = useCallback(() => {
@@ -324,6 +401,13 @@ export function Player({ target, onClose }: PlayerProps) {
     if (video.paused) video.play().catch(() => {});
     else video.pause();
   }, []);
+
+  /** Desktop: click plays/pauses. Touch: the first tap only reveals the OSD. */
+  const onVideoClick = useCallback(() => {
+    poke();
+    if (typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches) return;
+    togglePlay();
+  }, [poke, togglePlay]);
 
   const toggleMute = useCallback(() => {
     const video = videoRef.current;
@@ -457,14 +541,14 @@ export function Player({ target, onClose }: PlayerProps) {
         onTouchStart={poke}
       >
         {/* ---------------------------------------------------------- video */}
-        <div className="video-frame relative w-full shrink-0 overflow-hidden bg-black">
-          <div className="relative aspect-video max-h-[74dvh] w-full">
+        <div className="video-frame player-video-frame relative w-full shrink-0 overflow-hidden bg-black">
+          <div className="player-video-box relative aspect-video max-h-[74dvh] w-full">
             <video
               ref={videoRef}
               className="h-full w-full bg-black object-contain"
               playsInline
               controls={false}
-              onClick={togglePlay}
+              onClick={onVideoClick}
               onDoubleClick={toggleFullscreen}
               onPlay={() => {
                 setPlaying(true);
@@ -535,7 +619,7 @@ export function Player({ target, onClose }: PlayerProps) {
 
             {/* loading / resolving */}
             {(status === "resolving" || status === "loading") && (
-              <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/55 text-center">
+              <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/55 text-center">
                 <span className="flex h-14 w-14 items-center justify-center rounded-full border border-cyan-400/30 bg-cyan-400/10 text-cyan-300">
                   <LoaderIcon width={26} height={26} className="spin" />
                 </span>
@@ -649,7 +733,7 @@ export function Player({ target, onClose }: PlayerProps) {
         </div>
 
         {/* -------------------------------------------------- under the video */}
-        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto border-t border-white/[0.07] bg-[#080d17]/90 p-3 sm:p-4">
+        <div className="player-under flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto border-t border-white/[0.07] bg-[#080d17]/90 p-3 sm:p-4">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">Fuentes</span>
             <div className="scrollbar-none flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">

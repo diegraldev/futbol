@@ -292,6 +292,39 @@ body {
   background: radial-gradient(1200px 600px at 50% -10%, rgba(0, 229, 255, 0.1), transparent 60%), #05080f;
 }
 
+/* Real fullscreen: the shell fills the screen, the video takes all the space
+   and the source panel is hidden until you exit. */
+.player-shell:fullscreen,
+.player-shell:-webkit-full-screen {
+  width: 100vw !important;
+  height: 100dvh !important;
+  max-width: 100vw !important;
+  max-height: 100dvh !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+.player-shell:fullscreen .player-video-frame,
+.player-shell:-webkit-full-screen .player-video-frame {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+}
+.player-shell:fullscreen .player-video-box,
+.player-shell:-webkit-full-screen .player-video-box {
+  height: 100% !important;
+  max-height: none !important;
+  aspect-ratio: auto !important;
+}
+.player-shell:fullscreen .player-video-box video,
+.player-shell:-webkit-full-screen .player-video-box video {
+  height: 100% !important;
+  width: 100% !important;
+}
+.player-shell:fullscreen .player-under,
+.player-shell:-webkit-full-screen .player-under {
+  display: none !important;
+}
+
 .video-frame {
   background:
     radial-gradient(700px 300px at 50% 0%, rgba(0, 229, 255, 0.08), transparent 70%),

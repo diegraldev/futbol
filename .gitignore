@@ -6,3 +6,9 @@ miptv.jks
 
 # Capturas de QA en la TV: no se versionan
 logs/
+
+# Vercel / entorno local
+.vercel/
+.env*.local
+.vercel
+.env*

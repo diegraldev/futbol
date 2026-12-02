@@ -1,0 +1,7 @@
+# Only the web client is uploaded to Vercel (Root Directory = web).
+android/
+docs/
+logs/
+web/node_modules/
+web/.next/
+web/.vercel/

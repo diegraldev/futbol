@@ -25,8 +25,11 @@ Every push to the default branch redeploys automatically.
 
 ## Option B — CLI
 
+With the project's **Root Directory set to `web`**, deploy from the **repo root**
+(Vercel applies the root directory before building):
+
 ```bash
-cd web
+cd <repo>
 npx vercel login                      # or use a token
 
 npx vercel link --yes \
@@ -43,16 +46,20 @@ npx vercel deploy --prod
 With a token (CI):
 
 ```bash
-cd web
 VERCEL_TOKEN=… npx vercel deploy --prod --yes --scope <team-slug>
 ```
 
 Notes:
 
-- Deploy **from `web/`**: that makes `web` the project root and keeps the Android
-  folders out of the upload.
-- `vercel.json` pins the functions to `iad1`; change `regions` if your audience or
-  the providers are closer to another region.
+- `.vercelignore` at the repo root keeps `android/`, `docs/` and `logs/` out of the
+  upload.
+- Do **not** run `vercel deploy` from inside `web/` while the project's Root
+  Directory is `web`: the CLI would upload only `web/` and Vercel would then look
+  for a nested `web/` folder (`The specified Root Directory "web" does not exist`).
+  If you prefer deploying from `web/`, clear the Root Directory in the project
+  settings first.
+- `web/vercel.json` pins the functions to `iad1`; change `regions` if your audience
+  or the providers are closer to another region.
 - The CLI writes `.env.local` when linking; it is git-ignored.
 
 ## Verify the deployment
@@ -77,6 +84,7 @@ Expected: `total > 0`, `health.ok = true` for at least `espn` and usually
 | Symptom | Cause / fix |
 |---|---|
 | `302` to `vercel.com/sso-api` | Deployment Protection is on. Disable *Vercel Authentication* in project settings. |
+| `The specified Root Directory "web" does not exist` | You deployed from `web/` while the project Root Directory is `web`. Deploy from the repo root or clear the Root Directory. |
 | `404` on every route | Wrong Root Directory. It must be `web`. |
 | `/api/agenda` returns `503` | The three sources failed (network/DNS). Retry; check `health` and the Vercel function logs. |
 | Agenda works, stream says “No se encontró una señal” | Provider changed or the event is over. Tokens expire: resolve at play time. Try another match/channel. |
