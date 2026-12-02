@@ -1,0 +1,30 @@
+{
+  "name": "mifutboltv-web",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Mi Fútbol TV — agenda y reproductor de fútbol en vivo para la web",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "crests:sync": "node scripts/sync-assets.mjs"
+  },
+  "dependencies": {
+    "hls.js": "1.7.4",
+    "next": "16.5.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/node": "^24.10.1",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3"
+  },
+  "engines": {
+    "node": ">=20.9.0"
+  }
+}
