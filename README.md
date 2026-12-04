@@ -1,10 +1,10 @@
-# ⚽ Mi Fútbol TV
+# ⚽ Futbol
 
 Fútbol en vivo, con **dos clientes sobre la misma agenda**: una app Android para el
 **Amazon Fire TV Stick 4K** y una **web** que corre en cualquier navegador y se
 despliega en **Vercel** (sin PC encendido, sin servidor propio).
 
-**Web en producción:** <https://mi-futbol-tv.vercel.app>
+**Web en producción** (el dominio conserva el nombre anterior): <https://mi-futbol-tv.vercel.app>
 
 | Agenda (web) | Móvil |
 |---|---|
@@ -65,8 +65,8 @@ npm run build
 
 ### Desplegar en Vercel
 
-El proyecto ya está desplegado en <https://mi-futbol-tv.vercel.app>. Para tu
-propio proyecto:
+Futbol ya está desplegado en <https://mi-futbol-tv.vercel.app> (el dominio conserva
+el nombre anterior). Para tu propio proyecto:
 
 1. Importa el repositorio en Vercel y define **Root Directory = `web`**.
 2. Framework: **Next.js** (detectado automáticamente).
