@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Mi Fútbol TV — pantalla principal 10-foot (Fire TV Stick 4K, 1920x1080).
+  Futbol — pantalla principal 10-foot (Fire TV Stick 4K, 1920x1080).
   Estructura:
    1) Barra superior: marca + reloj Ecuador + contador + píldoras de acción
    2) Fila 1: tabs de día/modo (En Vivo · Hoy · Mañana · Ayer · Canales 24/7)
@@ -31,13 +31,6 @@
             android:layout_height="wrap_content"
             android:text="@string/brand_first"
             style="@style/TvBrand" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="5dp"
-            android:text="@string/brand_max"
-            style="@style/TvBrandAccent" />
 
         <View
             android:layout_width="1dp"

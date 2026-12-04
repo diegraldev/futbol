@@ -1,4 +1,4 @@
-# Web client — Mi Fútbol TV
+# Web client — Futbol
 
 A full TypeScript port of the Android client, running on **Next.js 16 (App Router)**
 and deployable on **Vercel** with no database and no machine of your own.

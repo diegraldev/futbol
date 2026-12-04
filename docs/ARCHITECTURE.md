@@ -1,4 +1,4 @@
-# Architecture — Mi Fútbol TV
+# Architecture — Futbol
 
 Two clients, one data model: the Android app (`android/`, Java 8 / API 25) and the
 web app (`web/`, Next.js 16 / TypeScript). The business logic is ported 1:1.

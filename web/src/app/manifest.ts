@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Mi Fútbol TV",
-    short_name: "Mi Fútbol TV",
+    name: "Futbol",
+    short_name: "Futbol",
     description: "Agenda y directo de fútbol en tu navegador, con hora de Ecuador.",
     start_url: "/",
     display: "standalone",

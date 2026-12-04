@@ -5,7 +5,7 @@ long-running server.
 
 ## Option A — Vercel dashboard (recommended)
 
-1. **Add New → Project** and import `diegraldev/mifutboltv`.
+1. **Add New → Project** and import `diegraldev/futbol`.
 2. Set **Root Directory = `web`** (important: the repo root also contains the
    Android app).
 3. Framework preset: **Next.js**. Build command `next build`, output `.next`.

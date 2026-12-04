@@ -1,4 +1,4 @@
-# AGENTS.md — Mi Fútbol TV
+# AGENTS.md — Futbol
 
 Monorepo with **two clients over the same agenda**:
 

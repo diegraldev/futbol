@@ -1,8 +1,8 @@
 {
-  "name": "mifutboltv-web",
+  "name": "futbol-web",
   "version": "1.0.0",
   "private": true,
-  "description": "Mi Fútbol TV — agenda y reproductor de fútbol en vivo para la web",
+  "description": "Futbol — agenda y reproductor de fútbol en vivo para la web",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

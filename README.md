@@ -1,4 +1,4 @@
-# ⚽ Mi Fútbol TV
+# ⚽ Futbol
 
 Fútbol en vivo, con **dos clientes sobre la misma agenda**: una app Android para el
 **Amazon Fire TV Stick 4K** y una **web** que corre en cualquier navegador y se
