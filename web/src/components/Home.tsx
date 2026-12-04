@@ -314,14 +314,14 @@ export function Home() {
       <header className="relative z-40 border-b border-white/[0.06] bg-[#070b14]/85 backdrop-blur-xl md:sticky md:top-0">
         <div className="mx-auto flex max-w-[1460px] flex-col gap-2.5 px-3 py-2.5 sm:gap-3 sm:px-6 sm:py-3">
           <div className="flex items-center gap-2 sm:gap-3">
-            <a href="/" className="flex shrink-0 items-center gap-2.5 sm:gap-3" aria-label="Futbol, inicio">
+            <a href="/" className="flex shrink-0 items-center gap-2.5 sm:gap-3" aria-label="futbol, home">
               <span className="relative flex h-10 w-10 items-center justify-center rounded-2xl border border-cyan-300/25 bg-gradient-to-br from-cyan-400/25 via-cyan-500/10 to-emerald-400/10 text-cyan-200 shadow-[0_0_30px_-12px_rgba(0,229,255,0.7)] sm:h-11 sm:w-11">
                 <BallIcon width={26} height={26} />
                 <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border border-[#070b14] bg-rose-500" />
               </span>
               <span className="leading-none">
                 <span className="font-display block whitespace-nowrap text-xl font-bold uppercase tracking-[0.06em] text-white sm:text-[22px] sm:tracking-[0.08em]">
-                  Futbol
+                  futbol
                 </span>
                 <span className="mt-1 hidden text-[9.5px] font-semibold uppercase tracking-[0.28em] text-slate-500 sm:block">
                   Fútbol en vivo · Ecuador
@@ -625,7 +625,7 @@ export function Home() {
 
         <div className="mt-10 flex flex-col items-center gap-2 border-t border-white/[0.06] pt-6 text-center text-[11px] text-slate-600">
           <p className="flex items-center gap-2">
-            <BallIcon width={13} height={13} /> Futbol · agenda en hora de Ecuador · escudos offline · Fire TV + web
+            <BallIcon width={13} height={13} /> futbol · Ecuador-time schedule · offline crests · Fire TV + web
           </p>
           <p className="max-w-2xl leading-relaxed">
             Datos de agenda públicos (diario JSON, Streamx y ESPN). Los directos pertenecen a sus proveedores. Uso personal.

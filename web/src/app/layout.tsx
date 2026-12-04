@@ -5,21 +5,21 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "Futbol — fútbol en vivo",
-    template: "%s · Futbol",
+    default: "futbol — live football",
+    template: "%s · futbol",
   },
   description:
     "Agenda de fútbol con hora de Ecuador, escudos reales y reproducción en el navegador. Premier League, LaLiga, Champions, Libertadores, LigaPro y más.",
-  applicationName: "Futbol",
+  applicationName: "futbol",
   keywords: ["fútbol en vivo", "agenda de fútbol", "Champions League", "LaLiga", "LigaPro", "Ecuador"],
   openGraph: {
-    title: "Futbol — fútbol en vivo",
+    title: "futbol — live football",
     description: "Todos los partidos del día, en hora de Ecuador, y el directo en tu navegador.",
-    siteName: "Futbol",
+    siteName: "futbol",
     locale: "es_EC",
     type: "website",
   },
-  twitter: { card: "summary_large_image", title: "Futbol", description: "Fútbol en vivo, sin instalar nada." },
+  twitter: { card: "summary_large_image", title: "futbol", description: "Live football, no installation required." },
   icons: {
     icon: [{ url: "/icon.svg", type: "image/svg+xml" }, { url: "/icon-192.png", sizes: "192x192", type: "image/png" }],
     apple: "/icon-192.png",

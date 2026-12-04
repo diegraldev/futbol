@@ -1,4 +1,4 @@
-# AGENTS.md — Futbol
+# AGENTS.md — futbol
 
 Monorepo with **two clients over the same agenda**:
 
@@ -7,7 +7,7 @@ Monorepo with **two clients over the same agenda**:
 | `android/` | Amazon Fire TV Stick 4K app | Java 8, Gradle 8.4, AGP 8.1.4, API 25 |
 | `web/` | Browser app + API, deployed on Vercel | Next.js 16, React 19, TypeScript 5.9, Tailwind 4, hls.js 1.7 |
 
-Production web: <https://mi-futbol-tv.vercel.app>
+Production web: <https://futbol.gotors.dev>
 
 ```
 android/

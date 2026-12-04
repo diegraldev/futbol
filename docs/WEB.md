@@ -1,9 +1,9 @@
-# Web client — Futbol
+# Web client — futbol
 
 A full TypeScript port of the Android client, running on **Next.js 16 (App Router)**
 and deployable on **Vercel** with no database and no machine of your own.
 
-Production: <https://mi-futbol-tv.vercel.app>
+Production: <https://futbol.gotors.dev>
 
 ## Why it works on Vercel
 

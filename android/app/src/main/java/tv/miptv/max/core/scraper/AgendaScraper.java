@@ -140,7 +140,7 @@ public final class AgendaScraper {
 
     /**
      * Competiciones claramente NO futbolísticas que la agenda de futbol-libre
-     * intercala (QA 30-nov: 44 % del día era NBA/NHL/NFL/FIBA/pádel). Futbol
+     * intercala (QA 30-nov: 44 % del día era NBA/NHL/NFL/FIBA/pádel). futbol
      * TV debe mostrar fútbol puro.
      */
     private static final Pattern NON_FOOTBALL = Pattern.compile(
@@ -155,7 +155,7 @@ public final class AgendaScraper {
 
     // ------------------------------------------------------ catálogo curado
     //
-    // Futbol solo muestra las competiciones que el usuario ve de verdad.
+    // futbol solo muestra las competiciones que el usuario ve de verdad.
     // Hasta el 1-dic-2026 la agenda pintaba TODO lo que publicaban las fuentes
     // (copas de Chipre/Estonia/Holanda, National League inglesa, ligas
     // femeninas y sub-20…): cientos de cards sin fuentes que enterraban los
@@ -644,7 +644,7 @@ public final class AgendaScraper {
         return filterFootball(result);
     }
 
-    /** Futbol = solo fútbol y solo el catálogo curado del usuario. */
+    /** futbol = solo fútbol y solo el catálogo curado del usuario. */
     static List<Match> filterFootball(List<Match> input) {
         List<Match> out = new ArrayList<>(input.size());
         for (Match match : input) {

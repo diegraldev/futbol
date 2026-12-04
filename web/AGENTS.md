@@ -1,6 +1,6 @@
 # AGENTS.md — `web/`
 
-Next.js 16 client for Futbol. Read the root [`AGENTS.md`](../AGENTS.md) first.
+Next.js 16 client for futbol. Read the root [`AGENTS.md`](../AGENTS.md) first.
 
 ## Commands
 

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- ===== Existentes (NO borrar: M3UExportActivity y HlsProxyService las usan) ===== -->
-    <string name="app_name">Futbol</string>
+    <string name="app_name">futbol</string>
     <string name="recargar">Recargar</string>
     <string name="exportar_m3u">Exportar M3U</string>
     <string name="config_fuentes">Configurar fuentes</string>
@@ -14,7 +14,7 @@
     <string name="partidos_cargados">%1$d partidos cargados</string>
     <string name="error_resolver">No se pudo resolver el stream</string>
     <string name="sin_streams">No se encontraron streams para este partido</string>
-    <string name="proxy_notif_title">Futbol proxy activo</string>
+    <string name="proxy_notif_title">futbol proxy activo</string>
     <string name="proxy_notif_text">TiviMate: http://IP-FIRE-TV:%1$d/playlist.m3u8</string>
     <string name="exportando">Exportando playlist…</string>
     <string name="export_ok">Playlist exportada a:\n%1$s</string>
@@ -23,7 +23,7 @@
     <string name="export_error_short">Error al exportar el M3U</string>
 
     <!-- ===== Marca / barra superior ===== -->
-    <string name="brand_first">Futbol</string>
+    <string name="brand_first">futbol</string>
     <string name="brand_tagline">FÚTBOL EN VIVO</string>
     <string name="clock_placeholder">--:--</string>
     <string name="clock_ecu_suffix">ECU</string>

@@ -1,5 +1,5 @@
 /**
- * The curated competition catalog. Futbol only shows the competitions
+ * The curated competition catalog. futbol only shows the competitions
  * the user actually watches: the top European leagues and cups, UEFA club
  * competitions, Libertadores/Sudamericana, LigaPro, Argentina and the national
  * teams. Everything else (Cyprus, Estonia, women's, U-20, second divisions…)
